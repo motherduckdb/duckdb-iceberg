@@ -40,14 +40,13 @@ statement ok
 create view deadlock_test_view as select id, name from my_datalake.default.deadlock_test_table where id > 0;
 
 # Restarting reruns the selected catalog's on_init and clears the view cache.
-# Views remain in the REST catalog, so scanning must load them again.
+# The REST catalog still lists the view after the restart.
 restart
 
 statement ok
 use my_datalake.default;
 
-# This is the critical test: triggers ScanViews on a fresh catalog attachment
-# where views exist but are not cached — hits the GetViewEntry path inside ScanViews
+# Listing the view on a fresh attachment must not bind its query while holding the schema lock.
 statement ok
 SHOW ALL TABLES;
 

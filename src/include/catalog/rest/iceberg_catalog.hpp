@@ -1,5 +1,7 @@
 #pragma once
 
+#include "catalog/iceberg_load_cache.hpp"
+
 #include "duckdb/catalog/catalog.hpp"
 #include "duckdb/common/optional.hpp"
 #include "duckdb/function/table_function.hpp"
@@ -25,97 +27,15 @@ class CatalogConfig;
 class IcebergSchemaEntry;
 struct IcebergTable;
 
-class MetadataCacheValue {
+class LoadTableResultCache : public IcebergLoadCache<IcebergLoadTableResponse> {
 public:
-	MetadataCacheValue(timestamp_ms_t expire_timestamp_ms, shared_ptr<const IcebergLoadTableResponse> load_table_result,
-	                   string etag)
-	    : expire_timestamp_ms(expire_timestamp_ms), load_table_result(std::move(load_table_result)),
-	      etag(std::move(etag)) {
+	explicit LoadTableResultCache(IcebergAttachOptions &options)
+	    : IcebergLoadCache(options.max_table_staleness_micros) {
 	}
-
-public:
-	//! The timestamp until when this entry is valid
-	timestamp_ms_t expire_timestamp_ms;
-	//! The payload of the cache entry
-	shared_ptr<const IcebergLoadTableResponse> load_table_result;
-	string etag;
-};
-
-class LoadTableResultCache;
-
-//! Caller-owned state controlling whether a fetched result can enter the cache.
-//! The cache must outlive this state, which is kept separate from worker requests.
-class LoadTableCachePublication {
-public:
-	~LoadTableCachePublication();
-	bool TryPublish(shared_ptr<const IcebergLoadTableResponse> result, string etag);
-
-	//! An expired response may still be revalidated with its ETag.
-	shared_ptr<const IcebergLoadTableResponse> cached_result;
-	string etag;
-
-private:
-	friend class LoadTableResultCache;
-	explicit LoadTableCachePublication(string table_key) : table_key(std::move(table_key)) {
-	}
-	LoadTableCachePublication(const LoadTableCachePublication &) = delete;
-	LoadTableCachePublication &operator=(const LoadTableCachePublication &) = delete;
-
-	optional_ptr<LoadTableResultCache> cache;
-	string table_key;
-};
-
-class LoadTableResultCache {
-public:
-	LoadTableResultCache(IcebergAttachOptions &attach_options) : attach_options(attach_options) {
-	}
-
-public:
-	bool Get(ClientContext &context, const string &table_key,
-	         const std::function<void(shared_ptr<const IcebergLoadTableResponse>)> &callback,
-	         bool validate_cache = true) {
-		shared_ptr<const IcebergLoadTableResponse> response;
-		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
-			auto it = tables.find(table_key);
-			if (it == tables.end()) {
-				return false;
-			}
-			auto transaction_start_ms = IcebergUtils::GetTransactionStartTimeMS(context);
-			if (validate_cache && transaction_start_ms > it->second.expire_timestamp_ms) {
-				return false;
-			}
-			response = it->second.load_table_result;
-		}
-		// Metadata parsing (including authoritative file I/O) never holds the catalog-wide lock.
-		callback(std::move(response));
-		return true;
-	}
-	//! Create publication state before fetching. A later fetch supersedes earlier loads for the same key.
-	unique_ptr<LoadTableCachePublication> BeginLoad(const string &table_key);
-	//! Authoritative publication (e.g. staged creation) also invalidates outstanding fetches.
-	void SetOrOverwrite(const string &table_key, shared_ptr<const IcebergLoadTableResponse> load_table_result);
 
 	//! Evict only if the table was initialized from the result that is still cached for its key.
 	void EvictIfCurrent(const IcebergTable &table);
-
-private:
-	friend class LoadTableCachePublication;
-	struct PendingLoads {
-		optional_ptr<LoadTableCachePublication> latest;
-		idx_t count = 0;
-	};
-	bool TryPublish(LoadTableCachePublication &publication, shared_ptr<const IcebergLoadTableResponse> result,
-	                string etag);
-	void Release(LoadTableCachePublication &publication);
-	void InvalidateLoads(const string &table_key) DUCKDB_REQUIRES(lock);
-	void Store(const string &table_key, shared_ptr<const IcebergLoadTableResponse> result, string etag)
-	    DUCKDB_REQUIRES(lock);
-
-	IcebergAttachOptions &attach_options;
-	annotated_mutex lock;
-	unordered_map<string, MetadataCacheValue> tables DUCKDB_GUARDED_BY(lock);
-	unordered_map<string, PendingLoads> pending_loads DUCKDB_GUARDED_BY(lock);
+	void RemoveFromListing(const string &key);
 };
 
 class IcebergCatalog : public Catalog {
@@ -154,11 +74,14 @@ public:
 	ErrorData SupportsCreateTable(BoundCreateTableInfo &info) override;
 	//! Applies IDENTIFIER_CASE to a namespace or table name
 	string FoldIdentifier(const string &name) const;
+	bool NamespaceAllowed(const string &name) const;
+	bool ShouldListChildren(const string &name) const;
 	//! Applies IDENTIFIER_CASE to the schema and name parts, keeping the catalog alias as written
 	QualifiedName FoldName(const QualifiedName &name) const;
 
 public:
 	void Initialize(bool load_builtin) override;
+	void FinalizeLoad(optional_ptr<ClientContext> context) override;
 	string GetCatalogType() override {
 		return "iceberg";
 	}
@@ -254,6 +177,7 @@ public:
 	unordered_set<string> supported_urls;
 	IcebergSchemaSet schemas;
 	LoadTableResultCache table_request_cache;
+	LoadViewResultCache view_request_cache;
 };
 
 } // namespace duckdb

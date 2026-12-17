@@ -135,6 +135,12 @@ int64_t IcebergTransactionData::GetCommitRetryCount() const {
 	return result;
 }
 
+bool IcebergTransactionData::DefinitionChanged() const {
+	return has_assert_create || initial_schema_id != table_info.GetMetadata().GetCurrentSchemaId() ||
+	       HasTableUpdate(updates, IcebergTableUpdateType::SET_PROPERTIES) ||
+	       HasTableUpdate(updates, IcebergTableUpdateType::REMOVE_PROPERTIES);
+}
+
 bool IcebergTransactionData::ContainsDelete() const {
 	for (auto &update : updates) {
 		if (update->type != IcebergTableUpdateType::ADD_SNAPSHOT) {

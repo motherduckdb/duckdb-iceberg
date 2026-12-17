@@ -49,6 +49,9 @@ static const IcebergOption OPTIONS[] = {
     {"identifier_case", "identifier_case", false, false},
     {"encode_entire_prefix", "encode_entire_prefix"},
     {"max_table_staleness", "max_table_staleness"},
+    {"max_table_metadata_staleness", "max_table_metadata_staleness", false, false},
+    {"allowed_namespaces", "allowed_namespaces", false, false},
+    {"denied_namespaces", "denied_namespaces", false, false},
     // Local bootstrap controls are never accepted from a remote catalog.
     {"endpoint_type", "endpoint_type", false, false},
     {"secret", "secret", true, false},

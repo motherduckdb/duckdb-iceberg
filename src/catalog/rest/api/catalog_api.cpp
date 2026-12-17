@@ -418,7 +418,7 @@ IcebergListSchemasRequest::IcebergListSchemasRequest(vector<string> parent) : pa
 }
 
 IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &context, IcebergCatalog &catalog) const {
-	vector<IRCAPISchema> result;
+	IcebergListSchemasResult result;
 	string page_token = "";
 	do {
 		auto url_builder = catalog.GetBaseUrl();
@@ -461,14 +461,15 @@ IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &conte
 			schema_result.catalog_name = catalog.GetName().GetIdentifierName();
 			schema_result.items = std::move(schema.value);
 
-			if (catalog.attach_options.support_nested_namespaces) {
-				auto new_parent = parent;
-				new_parent.push_back(schema_result.items.back());
-				auto nested_namespaces = IcebergListSchemasRequest(std::move(new_parent)).Execute(context, catalog);
-				result.insert(result.end(), std::make_move_iterator(nested_namespaces.begin()),
-				              std::make_move_iterator(nested_namespaces.end()));
+			auto name = StringUtil::Join(schema_result.items, ".");
+			if (catalog.attach_options.support_nested_namespaces && catalog.ShouldListChildren(name)) {
+				auto nested = IcebergListSchemasRequest(schema_result.items).Execute(context, catalog);
+				result.insert(result.end(), std::make_move_iterator(nested.begin()),
+				              std::make_move_iterator(nested.end()));
 			}
-			result.push_back(schema_result);
+			if (catalog.NamespaceAllowed(name)) {
+				result.push_back(std::move(schema_result));
+			}
 		}
 
 		if (list_namespaces_response.next_page_token) {
@@ -781,7 +782,8 @@ IcebergLoadViewResult IcebergLoadViewRequest::Execute(ClientContext &context, Ic
 	}
 	auto doc = ICUtils::APIResultToDoc(response->body);
 	auto root = doc->GetRoot();
-	ret.result_ = make_uniq<const rest_api_objects::LoadViewResult>(rest_api_objects::LoadViewResult::FromJSON(root));
+	ret.result_ =
+	    make_shared_ptr<const rest_api_objects::LoadViewResult>(rest_api_objects::LoadViewResult::FromJSON(root));
 	return ret;
 }
 

@@ -97,6 +97,9 @@ SELECT status FROM iceberg_test_catalog_request('POST', '/__test/response',
 ----
 204
 
+statement ok
+CALL iceberg_force_refresh_metadata('my_datalake');
+
 query I
 SELECT count(*) FROM duckdb_columns() WHERE database_name = 'my_datalake' AND table_name = 'etag_table';
 ----
@@ -110,6 +113,9 @@ SELECT status FROM iceberg_test_catalog_request('POST', '/__test/response',
 
 statement ok
 CALL truncate_duckdb_logs();
+
+statement ok
+CALL iceberg_force_refresh_metadata('my_datalake');
 
 query I
 SELECT column_name FROM duckdb_columns() WHERE database_name = 'my_datalake' AND table_name = 'etag_table';
@@ -340,6 +346,31 @@ statement error
 SELECT id FROM my_datalake.default.etag_table;
 ----
 Access denied for ETag test
+
+query I
+SELECT * FROM etag_response('{"error":{"message":"Gone","type":"NoSuchTableException","code":404}}', status_code := 404);
+----
+204
+
+statement error
+SELECT * FROM my_datalake.default.etag_table;
+----
+does not exist
+
+query I
+SELECT count(*) FROM duckdb_tables() WHERE database_name = 'my_datalake' AND table_name = 'etag_table';
+----
+0
+
+query I
+SELECT * FROM etag_response(NULL, status_code := 304);
+----
+204
+
+statement error
+SELECT * FROM my_datalake.default.etag_table;
+----
+LoadTable returned HTTP 304 without a cached response to revalidate
 
 query I
 SELECT status FROM iceberg_test_catalog_request('DELETE', '/__test/response', NULL);

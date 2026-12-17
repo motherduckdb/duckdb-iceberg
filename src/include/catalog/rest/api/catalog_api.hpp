@@ -8,6 +8,7 @@
 #include "duckdb/parser/parsed_data/create_table_info.hpp"
 #include "duckdb/parser/parsed_data/create_secret_info.hpp"
 
+#include "catalog/iceberg_load_cache.hpp"
 #include "catalog/rest/api/url_utils.hpp"
 #include "iceberg_attach.hpp"
 #include "rest_catalog/objects/list.hpp"
@@ -16,7 +17,6 @@
 namespace duckdb {
 
 class IcebergCatalog;
-class LoadTableCachePublication;
 class IcebergLoadTableResponse;
 struct IcebergCreateTableRequest;
 class IcebergSchemaEntry;
@@ -55,7 +55,7 @@ struct IcebergLoadTableResult : public APIResult<shared_ptr<const IcebergLoadTab
 	//! HTTP validator for the table metadata, kept separate from the JSON payload.
 	string etag;
 };
-using IcebergLoadViewResult = APIResult<unique_ptr<const rest_api_objects::LoadViewResult>>;
+using IcebergLoadViewResult = APIResult<shared_ptr<const rest_api_objects::LoadViewResult>>;
 
 //! Owns the request inputs; execution only fetches and parses view metadata.
 //! SQL interpretation and transaction publication remain the caller's responsibility.

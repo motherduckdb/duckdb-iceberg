@@ -31,6 +31,7 @@ public:
 	bool RetryStateMatches(const IcebergTable &table_info) const;
 	//! Whether this transaction stages a DELETE snapshot; gates the commit-retry safety check.
 	bool ContainsDelete() const;
+	bool DefinitionChanged() const;
 	void VerifySnapshotExpirationAllowed() const;
 	bool IsFileInvalidated(const IcebergFileIdentity &file) const;
 	bool HasInvalidatedFiles() const;

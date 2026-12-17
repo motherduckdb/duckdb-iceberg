@@ -10,6 +10,7 @@
 #include "catalog/rest/iceberg_catalog.hpp"
 #include "catalog/rest/iceberg_schema_set.hpp"
 #include "catalog/rest/iceberg_table_set.hpp"
+#include "catalog/rest/transaction/iceberg_transaction.hpp"
 
 namespace duckdb {
 
@@ -20,7 +21,10 @@ static IcebergSchemaEntry &LoadIcebergSchema(ClientContext &context, const Quali
 	auto &iceberg_catalog = GetMaintenanceIcebergCatalog(context, table_name, function_name);
 
 	auto &schema_set = iceberg_catalog.GetSchemas();
-	schema_set.LoadEntries(context);
+	auto &transaction = IcebergTransaction::Get(context, iceberg_catalog);
+	if (!transaction.schemas.count(table_name.Schema().GetIdentifierName())) {
+		schema_set.LoadEntries(context);
+	}
 	auto schema_entry_opt =
 	    schema_set.GetEntry(context, table_name.Schema().GetIdentifierName(), OnEntryNotFound::RETURN_NULL);
 	if (!schema_entry_opt) {
@@ -49,9 +53,7 @@ shared_ptr<IcebergTable> ReloadIcebergTableShared(ClientContext &context, const 
 	auto table_name_string = table_name.Name().GetIdentifierName();
 	auto table_info = IcebergTable::CreatePlaceholder(iceberg_schema.ParentCatalog().Cast<IcebergCatalog>(),
 	                                                  iceberg_schema, table_name_string);
-	if (force_refresh) {
-		table_info->RefreshFromCatalog(context);
-	} else if (!tables.FillEntry(context, *table_info)) {
+	if (!tables.FillEntry(context, table_info, force_refresh)) {
 		throw InvalidInputException("%s: table '%s' not found in schema '%s.%s'", function_name, table_name_string,
 		                            table_name.Catalog().GetIdentifierName(), table_name.Schema().GetIdentifierName());
 	}

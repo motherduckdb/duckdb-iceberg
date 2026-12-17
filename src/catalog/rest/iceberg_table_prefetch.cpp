@@ -235,8 +235,7 @@ void IcebergTablePrefetch::ScheduleTables(ClientContext &context, IcebergCatalog
 		if (existing && existing->pending.count(table_key)) {
 			continue;
 		}
-		if (catalog.attach_options.max_table_staleness_micros.IsValid() &&
-		    catalog.table_request_cache.Get(context, table_key, [](shared_ptr<const IcebergLoadTableResponse>) {})) {
+		if (catalog.table_request_cache.Lookup(context, table_key)) {
 			continue;
 		}
 		auto &prefetch = transaction.GetTablePrefetch(context);

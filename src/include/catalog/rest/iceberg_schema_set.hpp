@@ -1,4 +1,5 @@
 
+
 #pragma once
 
 #include "duckdb/common/shared_ptr.hpp"
@@ -19,6 +20,7 @@ public:
 
 public:
 	void LoadEntries(ClientContext &context);
+	bool RefreshCatalogMetadataIfNeeded(ClientContext &context, bool force);
 	optional_ptr<CatalogEntry> GetEntry(ClientContext &context, const string &name, OnEntryNotFound if_not_found);
 	void Scan(ClientContext &context, const std::function<void(CatalogEntry &)> &callback);
 	vector<shared_ptr<IcebergSchemaEntry>> GetEntries(ClientContext &context);
@@ -26,15 +28,16 @@ public:
 	void RemoveEntry(const string &name);
 
 protected:
-	void LoadEntriesInternal(ClientContext &context) DUCKDB_REQUIRES(entry_lock);
-	shared_ptr<IcebergSchemaEntry> CreateEntryInternal(shared_ptr<IcebergSchemaEntry> entry)
-	    DUCKDB_REQUIRES(entry_lock);
+	const shared_ptr<IcebergSchemaEntry> &CreateEntryInternal(const string &name) DUCKDB_REQUIRES(entry_lock);
 
 public:
 	Catalog &catalog;
 
 private:
-	void ApplyListResult(IcebergListSchemasResult schemas) DUCKDB_REQUIRES(entry_lock);
+	bool ApplyList(const vector<IRCAPISchema> &schemas, bool prune) DUCKDB_REQUIRES(entry_lock);
+	mutex refresh_lock;
+	std::chrono::steady_clock::time_point refreshed_at {};
+	idx_t namespace_changes DUCKDB_GUARDED_BY(entry_lock) = 0;
 	annotated_mutex entry_lock;
 	unordered_map<string, shared_ptr<IcebergSchemaEntry>> entries DUCKDB_GUARDED_BY(entry_lock);
 };

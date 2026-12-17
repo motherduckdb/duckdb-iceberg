@@ -20,99 +20,71 @@
 #include "catalog/rest/api/api_utils.hpp"
 #include "rest_catalog/objects/catalog_config.hpp"
 
+#include <type_traits>
+
 namespace duckdb {
 
-LoadTableCachePublication::~LoadTableCachePublication() {
-	if (cache) {
-		cache->Release(*this);
+template <class RESPONSE>
+shared_ptr<const RESPONSE> IcebergLoadCache<RESPONSE>::Lookup(ClientContext &context, const Key &key) {
+	// Only check cache if MAX_TABLE_STALENESS option is set
+	if (!max_staleness.IsValid() || !max_staleness.GetIndex()) {
+		return nullptr;
 	}
-}
-
-bool LoadTableCachePublication::TryPublish(shared_ptr<const IcebergLoadTableResponse> result, string etag) {
-	return cache->TryPublish(*this, std::move(result), std::move(etag));
-}
-
-unique_ptr<LoadTableCachePublication> LoadTableResultCache::BeginLoad(const string &table_key) {
-	auto publication = unique_ptr<LoadTableCachePublication>(new LoadTableCachePublication(table_key));
 	annotated_lock_guard<annotated_mutex> guard(lock);
-	auto cached = tables.find(table_key);
-	if (cached != tables.end()) {
-		publication->cached_result = cached->second.load_table_result;
-		publication->etag = cached->second.etag;
+	auto it = entries.find(key);
+	if (it == entries.end() || IcebergUtils::GetTransactionStartTimeMS(context) > it->second.expires_at) {
+		return nullptr;
 	}
-	auto &pending = pending_loads[table_key];
-	pending.latest = publication.get();
-	pending.count++;
-	publication->cache = this;
-	return publication;
+	return it->second.result;
 }
 
-void LoadTableResultCache::Release(LoadTableCachePublication &publication) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
-	auto it = pending_loads.find(publication.table_key);
-	D_ASSERT(it != pending_loads.end() && it->second.count > 0);
-	it->second.count--;
-	if (it->second.count == 0) {
-		pending_loads.erase(it);
-	} else if (it->second.latest.get() == &publication) {
-		it->second.latest = nullptr;
+template <class RESPONSE>
+void IcebergLoadCache<RESPONSE>::Store(const Key &key, Response result, string etag) {
+	pending.erase(key);
+	entries.erase(key);
+	if (!result) {
+		return;
 	}
-}
-
-void LoadTableResultCache::InvalidateLoads(const string &table_key) {
-	auto it = pending_loads.find(table_key);
-	if (it != pending_loads.end()) {
-		it->second.latest = nullptr;
-	}
-}
-
-bool LoadTableResultCache::TryPublish(LoadTableCachePublication &publication,
-                                      shared_ptr<const IcebergLoadTableResponse> result, string etag) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
-	auto it = pending_loads.find(publication.table_key);
-	if (it == pending_loads.end() || it->second.latest.get() != &publication) {
-		return false;
-	}
-	Store(publication.table_key, std::move(result), std::move(etag));
-	it->second.latest = nullptr;
-	return true;
-}
-
-void LoadTableResultCache::SetOrOverwrite(const string &table_key, shared_ptr<const IcebergLoadTableResponse> result) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
-	InvalidateLoads(table_key);
-	Store(table_key, std::move(result), "");
-}
-
-void LoadTableResultCache::Store(const string &table_key, shared_ptr<const IcebergLoadTableResponse> result,
-                                 string etag) {
-	// With staleness disabled, retain the payload for ETag revalidation and identity-based invalidation,
-	// but require a catalog request before reusing it.
-	system_clock::time_point expires_at;
-	if (attach_options.max_table_staleness_micros.IsValid()) {
-		expires_at =
-		    system_clock::now() + std::chrono::microseconds(attach_options.max_table_staleness_micros.GetIndex());
-	} else {
-		expires_at = system_clock::time_point::min();
+	// Only tables need expired responses for ETag revalidation and identity-based invalidation.
+	auto expires_at = system_clock::time_point::min();
+	if (max_staleness.IsValid() && max_staleness.GetIndex() > 0) {
+		expires_at = system_clock::now() + std::chrono::microseconds(max_staleness.GetIndex());
+	} else if (std::is_same<RESPONSE, rest_api_objects::LoadViewResult>::value) {
+		return;
 	}
 	auto epoch_micros = timestamp_t(duration_cast<microseconds>(expires_at.time_since_epoch()).count());
-	auto expire_timestamp_ms = timestamp_ms_t(Timestamp::GetEpochMs(epoch_micros));
-	tables.erase(table_key);
-	tables.emplace(table_key, MetadataCacheValue(expire_timestamp_ms, std::move(result), std::move(etag)));
+	entries.emplace(key,
+	                Entry {timestamp_ms_t(Timestamp::GetEpochMs(epoch_micros)), std::move(result), std::move(etag)});
+}
+
+template class IcebergLoadCache<IcebergLoadTableResponse>;
+template class IcebergLoadCache<rest_api_objects::LoadViewResult>;
+
+void LoadTableResultCache::RemoveFromListing(const string &key) {
+	annotated_lock_guard<annotated_mutex> guard(lock);
+	pending.erase(key);
+	auto it = entries.find(key);
+	if (it == entries.end()) {
+		return;
+	}
+	// A listing can omit a table we can still read. Require revalidation but retain its ETag.
+	if (it->second.etag.empty()) {
+		entries.erase(it);
+	} else {
+		it->second.expires_at = timestamp_ms_t(0);
+	}
 }
 
 void LoadTableResultCache::EvictIfCurrent(const IcebergTable &table) {
+	auto table_id = table.GetTableKey();
+	auto initialization_source = table.initialization_source.get();
 	annotated_lock_guard<annotated_mutex> guard(lock);
 	// Even without a matching cached payload, a pre-write fetch must not repopulate the cache.
-	InvalidateLoads(table.GetTableKey());
-	auto it = tables.find(table.GetTableKey());
-	if (it == tables.end()) {
-		return;
+	pending.erase(table_id);
+	auto it = entries.find(table_id);
+	if (it != entries.end() && it->second.result.get() == initialization_source) {
+		entries.erase(it);
 	}
-	if (it->second.load_table_result.get() != table.initialization_source.get()) {
-		return;
-	}
-	tables.erase(it);
 }
 
 IcebergCatalog::IcebergCatalog(AttachedDatabase &db_p, AccessMode access_mode,
@@ -121,7 +93,8 @@ IcebergCatalog::IcebergCatalog(AttachedDatabase &db_p, AccessMode access_mode,
     : Catalog(db_p), access_mode(access_mode), auth_handler(std::move(auth_handler)),
       base_uri(attach_options_p.catalog_uri), version("v1"), attach_options(attach_options_p),
       default_schema(default_schema), attach_path(attach_options.warehouse), warehouse(attach_options.warehouse),
-      schemas(*this), table_request_cache(attach_options) {
+      schemas(*this), table_request_cache(attach_options),
+      view_request_cache(attach_options.max_table_staleness_micros) {
 }
 
 IcebergCatalog::~IcebergCatalog() = default;
@@ -131,6 +104,12 @@ IcebergCatalog::~IcebergCatalog() = default;
 //===--------------------------------------------------------------------===//
 
 void IcebergCatalog::Initialize(bool load_builtin) {
+}
+
+void IcebergCatalog::FinalizeLoad(optional_ptr<ClientContext> context) {
+	if (context && attach_options.table_resolution == IcebergTableResolution::EAGER) {
+		schemas.RefreshCatalogMetadataIfNeeded(*context, true);
+	}
 }
 
 void IcebergCatalog::ScanSchemas(ClientContext &context, std::function<void(SchemaCatalogEntry &)> callback) {
@@ -160,6 +139,40 @@ string IcebergCatalog::FoldIdentifier(const string &name) const {
 	return name;
 }
 
+static bool MatchesNamespace(const unordered_set<string> &names, string path) {
+	while (true) {
+		if (names.count(path)) {
+			return true;
+		}
+		auto dot = path.rfind('.');
+		if (dot == string::npos) {
+			return false;
+		}
+		path.resize(dot);
+	}
+}
+
+bool IcebergCatalog::ShouldListChildren(const string &name) const {
+	auto path = FoldIdentifier(name);
+	if (MatchesNamespace(attach_options.denied_namespaces, path)) {
+		return false;
+	}
+	auto &allowed = attach_options.allowed_namespaces;
+	if (!allowed || MatchesNamespace(*allowed, path)) {
+		return true;
+	}
+	// A hidden parent can still lead to an explicitly allowed child.
+	path += ".";
+	return std::any_of(allowed->begin(), allowed->end(),
+	                   [&](const string &child) { return StringUtil::StartsWith(child, path); });
+}
+
+bool IcebergCatalog::NamespaceAllowed(const string &name) const {
+	auto &allowed = attach_options.allowed_namespaces;
+	auto path = FoldIdentifier(name);
+	return !MatchesNamespace(attach_options.denied_namespaces, path) && (!allowed || MatchesNamespace(*allowed, path));
+}
+
 QualifiedName IcebergCatalog::FoldName(const QualifiedName &name) const {
 	if (attach_options.identifier_case == IcebergIdentifierCase::PRESERVE_CASE) {
 		return name;
@@ -182,6 +195,9 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 	info.SetQualifiedName(FoldName(info.GetQualifiedName()));
 	auto &iceberg_transaction = IcebergTransaction::Get(*context, *this);
 	auto &schema_name = info.GetQualifiedName().Schema().GetIdentifierName();
+	if (!NamespaceAllowed(schema_name)) {
+		throw CatalogException("Choose a namespace included by this Iceberg attachment");
+	}
 	auto created_schema = iceberg_transaction.created_schemas.CheckPending(schema_name, info.on_conflict);
 	if (created_schema) {
 		return created_schema.get();
@@ -214,6 +230,12 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 }
 
 void IcebergCatalog::DropSchema(ClientContext &context, DropInfo &info) {
+	if (!NamespaceAllowed(info.GetQualifiedName().Name().GetIdentifierName())) {
+		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
+			return;
+		}
+		throw CatalogException("Schema with name %s does not exist", info.GetQualifiedName().Name());
+	}
 	if (info.cascade && endpoint_type != IcebergEndpointType::AWS_GLUE) {
 		throw NotImplementedException(
 		    "DROP SCHEMA <schema_name> CASCADE is not supported for Iceberg schemas currently");

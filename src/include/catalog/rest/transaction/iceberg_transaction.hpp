@@ -175,8 +175,8 @@ public:
 	//! start_catalog_version); set to a fresh value >= TRANSACTION_ID_START on each staged change, and to the
 	//! new committed version after a successful commit.
 	idx_t local_catalog_version = 0;
-	//! Tables referenced by this transaction that have to stay alive for the duration of the transaction.
-	unordered_map<string, shared_ptr<IcebergTable>> tables;
+	//! SHOW ALL TABLES joins separate scans by OID. Keep the same entry even if another connection reloads it.
+	unordered_map<string, shared_ptr<CatalogEntry>> scanned_entries;
 	//! The visible state of every resolved table in this transaction.
 	unordered_map<string, IcebergTransactionTableState> current_table_data;
 	//! Declared after the schema and table states so update references are destroyed before the referenced states.
@@ -189,8 +189,6 @@ public:
 	unordered_map<string, unique_ptr<ViewCatalogEntry>> views;
 	//! Keep replaced entries alive for statements already bound in this transaction.
 	vector<unique_ptr<ViewCatalogEntry>> retired_views;
-	//! Catalog view listings, keyed by schema name, with transaction-local lifetime.
-	unordered_map<string, unordered_set<string>> listed_views;
 	//! views that have been deleted in this transaction, to be deleted on commit.
 	struct DeletedViewInfo {
 		vector<string> namespace_items;
@@ -201,8 +199,9 @@ public:
 	unordered_set<string> deleted_schemas;
 
 	bool called_list_schemas = false;
-	//! Set of schemas that this transaction has listed tables for
-	unordered_set<string> listed_schemas;
+	//! A refused view listing stays hidden for the rest of the transaction.
+	unordered_map<string, bool> listed_view_schemas;
+	unordered_map<string, bool> listed_table_schemas;
 
 	unordered_set<string> looked_up_entries;
 	mutex lock;

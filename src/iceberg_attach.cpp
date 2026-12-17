@@ -294,17 +294,26 @@ static void ParseAttachOptions(IcebergAttachOptions &attach_options, optional<Id
 			}
 		} else if (lower_name == "encode_entire_prefix") {
 			attach_options.encode_entire_prefix = argument.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
-		} else if (lower_name == "max_table_staleness") {
+		} else if (lower_name == "allowed_namespaces" || lower_name == "denied_namespaces") {
+			continue;
+		} else if (lower_name == "max_table_staleness" || lower_name == "max_table_metadata_staleness") {
 			auto interval_option = argument.DefaultCastAs(LogicalType::INTERVAL);
 			auto interval_value = interval_option.GetValue<interval_t>();
 			int64_t interval_in_micros = 0;
 			if (!Interval::TryGetMicro(interval_value, interval_in_micros)) {
 				throw ConversionException("Could not get interval information from %s", interval_option.ToString());
 			}
-			if (interval_in_micros < 0) {
-				throw InvalidConfigurationException("'max_table_staleness' cannot be negative");
+			if (lower_name == "max_table_staleness") {
+				if (interval_in_micros < 0) {
+					throw InvalidConfigurationException("'%s' cannot be negative", lower_name);
+				}
+				attach_options.max_table_staleness_micros = interval_in_micros;
+			} else {
+				if (interval_in_micros <= 0) {
+					throw InvalidConfigurationException("MAX_TABLE_METADATA_STALENESS must be greater than zero");
+				}
+				attach_options.max_table_metadata_staleness_micros = interval_in_micros;
 			}
-			attach_options.max_table_staleness_micros = interval_in_micros;
 		} else {
 			attach_options.options.emplace(entry);
 		}
@@ -513,6 +522,10 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 	}
 	FilterIcebergAuthorizationOptions(resolved_options, authorization_type);
 	ParseAttachOptions(attach_options, default_schema, resolved_options);
+	if (attach_options.table_resolution == IcebergTableResolution::LAZY &&
+	    resolved_options.count("max_table_metadata_staleness")) {
+		throw InvalidConfigurationException("MAX_TABLE_METADATA_STALENESS requires TABLE_RESOLUTION 'eager'");
+	}
 	if (AuthorizationChanged(bootstrap_options, resolved_options)) {
 		catalog->auth_handler = CreateAuthorization(db, context, attach_options);
 	} else {
@@ -520,6 +533,23 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 		attach_options.options.clear();
 	}
 	catalog->attach_options = attach_options;
+	auto read_namespaces = [&](const Value &argument) {
+		auto list = argument.DefaultCastAs(LogicalType::LIST(LogicalType::VARCHAR));
+		unordered_set<string> names;
+		for (auto &item : ListValue::GetChildren(list)) {
+			if (item.IsNull() || StringValue::Get(item).empty()) {
+				throw InvalidConfigurationException("Provide non-empty namespace names");
+			}
+			names.insert(catalog->FoldIdentifier(StringValue::Get(item)));
+		}
+		return names;
+	};
+	if (resolved_options.count("allowed_namespaces")) {
+		catalog->attach_options.allowed_namespaces = read_namespaces(resolved_options.at("allowed_namespaces"));
+	}
+	if (resolved_options.count("denied_namespaces")) {
+		catalog->attach_options.denied_namespaces = read_namespaces(resolved_options.at("denied_namespaces"));
+	}
 	if (default_schema) {
 		default_schema = Identifier(catalog->FoldIdentifier(default_schema->GetIdentifierName()));
 	}
@@ -530,6 +560,10 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 		return std::move(catalog);
 	}
 	auto &schema_name = default_schema->GetIdentifierName();
+	if (!catalog->NamespaceAllowed(schema_name)) {
+		throw InvalidConfigurationException(
+		    "Choose a DEFAULT_SCHEMA included by ALLOWED_NAMESPACES and DENIED_NAMESPACES");
+	}
 	switch (policy) {
 	case IcebergDefaultSchemaPolicy::UNENFORCED:
 		// no round trip here: IcebergSchemaSet verifies the default schema on its first lookup

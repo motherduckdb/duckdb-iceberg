@@ -124,7 +124,7 @@ statement ok
 CALL truncate_duckdb_logs();
 
 # ---------------------------------------------------------------------------
-# eager: listing a schema resolves the columns of every table it lists
+# Eager attachment resolves every listed table
 # ---------------------------------------------------------------------------
 
 statement ok
@@ -175,10 +175,10 @@ WHERE request.url LIKE '%/namespaces/table_resolution/tables/tr_alpha'
 1
 
 # ---------------------------------------------------------------------------
-# eager: a table is resolved once per transaction, however many listings run
+# Subsequent metadata queries reuse the columns loaded at attach
 # ---------------------------------------------------------------------------
 
-# re-attach so that nothing has been resolved yet
+# Re-attach so the earlier table lookup cannot have populated the cache.
 statement ok
 DETACH my_datalake;
 
@@ -209,7 +209,7 @@ COMMIT;
 query I
 SELECT count(*) FROM duckdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution/tables/tr_%';
 ----
-3
+0
 
 # ---------------------------------------------------------------------------
 # cleanup

@@ -17,7 +17,7 @@ enum class IRCAccessDelegationMode : uint8_t { NONE, VENDED_CREDENTIALS };
 
 //! Whether listing the tables of a schema also resolves their columns.
 //! LAZY surfaces a placeholder entry per table and only loads a table when it is actually referenced.
-//! EAGER issues a LoadTable request for every listed table, so 'SHOW ALL TABLES' and
+//! EAGER issues a LoadTable request for every listed table at attach and refresh, so 'SHOW ALL TABLES' and
 //! 'information_schema.columns' report real columns, at the cost of one request per table.
 enum class IcebergTableResolution : uint8_t { LAZY, EAGER };
 
@@ -58,12 +58,15 @@ struct IcebergAttachOptions {
 	// the embedded response metadata, see duckdb-iceberg#1403
 	bool use_metadata_location = false;
 	IcebergTableResolution table_resolution = IcebergTableResolution::LAZY;
+	optional<unordered_set<string>> allowed_namespaces;
+	unordered_set<string> denied_namespaces;
+	int64_t max_table_metadata_staleness_micros = 30 * Interval::MICROS_PER_MINUTE;
 	IcebergDefaultSchemaPolicy default_schema_policy = IcebergDefaultSchemaPolicy::THROW;
 	IcebergIdentifierCase identifier_case = IcebergIdentifierCase::PRESERVE_CASE;
 	IRCAccessDelegationMode access_mode = IRCAccessDelegationMode::VENDED_CREDENTIALS;
 	IcebergAuthorizationType authorization_type = IcebergAuthorizationType::INVALID;
 	unordered_map<string, Value> options;
-	// max staleness for cached table metadata in minutes (optional - if not set, always request fresh metadata)
+	// Max staleness for cached table metadata in microseconds. If not set, always request fresh metadata.
 	optional_idx max_table_staleness_micros;
 };
 

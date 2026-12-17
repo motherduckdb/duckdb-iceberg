@@ -584,25 +584,24 @@ void IcebergTransaction::Commit() {
 }
 
 void IcebergTransaction::DoTableUpdates(IcebergTransactionAlterUpdate &alter_update, ClientContext &context) {
-	if (!alter_update.HasUpdates()) {
-		return;
-	}
-	if (CanUseMultiTableCommit(alter_update)) {
-		DoMultiTableCommitUpdates(alter_update, context);
-	} else {
-		DoSingleTableCommitUpdates(alter_update, context);
+	if (alter_update.HasUpdates()) {
+		if (CanUseMultiTableCommit(alter_update)) {
+			DoMultiTableCommitUpdates(alter_update, context);
+		} else {
+			DoSingleTableCommitUpdates(alter_update, context);
+		}
 	}
 
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	for (auto &entry : alter_update.updated_tables) {
 		auto &table = entry.second.get();
-		if (ic_catalog.attach_options.max_table_staleness_micros.IsValid()) {
-			ic_catalog.table_request_cache.EvictIfCurrent(table);
+		if ((table.transaction_data && table.transaction_data->DefinitionChanged()) ||
+		    std::any_of(created_tables.begin(), created_tables.end(),
+		                [&](const CreatedTable &created) { return created.table_key == entry.first; })) {
+			table.schema.tables.PublishCommitted(table);
+		} else if (table.HasTransactionUpdates()) {
+			ic_catalog.table_request_cache.Invalidate(table.GetTableKey());
 		}
-		//! The shared table set is the second cache of this table's state. It outlives the transaction and serves
-		//! listings such as duckdb_columns(), which would otherwise keep showing the pre-commit schema until the
-		//! next lookup replaces the entry.
-		table.schema.tables.MarkStale(table.name);
 	}
 }
 
@@ -621,11 +620,9 @@ void IcebergTransaction::DoTableRename(IcebergTransactionRenameUpdate &rename_up
 	auto transaction_json = RESTObjectToJSONString(request);
 	IRCAPI::CommitTableRename(context, catalog, transaction_json);
 
-	if (catalog.attach_options.max_table_staleness_micros.IsValid()) {
-		//! The shared cache must only change once the catalog rename is durable.
-		catalog.table_request_cache.EvictIfCurrent(original_table);
-		catalog.table_request_cache.EvictIfCurrent(new_table);
-	}
+	//! The shared cache must only change once the catalog rename is durable.
+	catalog.table_request_cache.Invalidate(original_table.GetTableKey());
+	catalog.table_request_cache.Invalidate(new_table.GetTableKey());
 
 	schema.tables.RenameEntry(table_name, new_name, std::move(new_table));
 }
@@ -712,13 +709,13 @@ void IcebergTransaction::DoTableDeletes(IcebergTransactionDeleteUpdate &delete_u
 	auto &table_name = table.name;
 	IRCAPI::CommitTableDelete(context, catalog, table.schema.namespace_items, table_name);
 	// remove the load table result
-	ic_catalog.table_request_cache.EvictIfCurrent(table);
+	ic_catalog.table_request_cache.Invalidate(table.GetTableKey());
 	// remove the table entry from the catalog
 	DropInfo drop_info;
 	drop_info.type = CatalogType::TABLE_ENTRY;
 	drop_info.GetQualifiedNameMutable() = Identifier(table_name);
 	drop_info.if_not_found = OnEntryNotFound::RETURN_NULL;
-	table.schema.DropEntry(context, drop_info, true);
+	table.schema.tables.DropEntry(context, drop_info, true);
 }
 
 void IcebergTransaction::DoSchemaCreates(ClientContext &context) {
@@ -893,6 +890,7 @@ void IcebergTransaction::DoViewCreates(ClientContext &context) {
 
 		auto json_body = writer.ToString();
 		IRCAPI::CommitNewView(context, catalog, schema_entry, json_body);
+		schema_entry.tables.SetView(view_name, std::move(views.at(view_entry.first)));
 	}
 	created_views.clear();
 }
@@ -901,6 +899,7 @@ void IcebergTransaction::DoViewDeletes(ClientContext &context) {
 	for (auto &deleted_view : deleted_views) {
 		auto &info = deleted_view.second;
 		IRCAPI::CommitViewDelete(context, catalog, info.namespace_items, info.view_name);
+		schemas.at(StringUtil::Join(info.namespace_items, "."))->tables.SetView(info.view_name, nullptr);
 	}
 	deleted_views.clear();
 }

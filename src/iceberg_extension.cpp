@@ -18,6 +18,7 @@
 
 #include "catalog/rest/iceberg_catalog.hpp"
 #include "catalog/rest/transaction/iceberg_transaction_manager.hpp"
+#include "catalog/rest/transaction/iceberg_transaction.hpp"
 #include "function/iceberg_functions.hpp"
 #include "catalog/rest/api/catalog_api.hpp"
 #include "catalog/rest/storage/authorization/oauth2.hpp"
@@ -34,6 +35,17 @@
 #include "planning/iceberg_planner.hpp"
 
 namespace duckdb {
+
+idx_t IcebergExtension::RefreshMetadataIfNeeded(ClientContext &context, Catalog &catalog) {
+	auto &ic = catalog.Cast<IcebergCatalog>();
+	ic.schemas.RefreshCatalogMetadataIfNeeded(context, false);
+	return ic.GetCommittedCatalogVersion();
+}
+
+bool IcebergExtension::MetadataChanged(ClientContext &context, Catalog &catalog) {
+	return IcebergTransaction::Get(context, catalog).start_catalog_version !=
+	       catalog.Cast<IcebergCatalog>().GetCommittedCatalogVersion();
+}
 
 static void SetDefaultFormatVersion(ClientContext &context, SetScope scope, Value &parameter) {
 	auto version = parameter.GetValue<uint64_t>();

@@ -20,12 +20,8 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	auto &iceberg_transaction = IcebergTransaction::Get(context, catalog);
 
-	if (name.empty()) {
-		return nullptr;
-	}
-
 	// If the schema was deleted in this transaction, treat it as non-existent
-	if (iceberg_transaction.deleted_schemas.count(name)) {
+	if (name.empty() || !ic_catalog.NamespaceAllowed(name) || iceberg_transaction.deleted_schemas.count(name)) {
 		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
@@ -63,36 +59,19 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 		}
 		throw CatalogException("Iceberg namespace by the name of '%s' does not exist", name);
 	}
-	if (entry == entries.end()) {
-		CreateSchemaInfo info;
-		auto default_schema = ic_catalog.GetDefaultSchema();
-		auto lookup_name = Identifier(name);
-		if (lookup_name == default_schema) {
-			// Verify the default schema does exist
-			if (!IRCAPI::VerifySchemaExistence(context, ic_catalog, name)) {
-				if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-					return nullptr;
-				}
-				if (lookup_name == default_schema) {
-					throw CatalogException(
-					    "default namespace '%s' does not exist in this Iceberg catalog - create it, or attach "
-					    "with DEFAULT_SCHEMA '<namespace>'",
-					    name);
-				}
-				throw CatalogException("Iceberg namespace by the name of '%s' does not exist", name);
-			}
+	// Verify the default schema does exist. For other schemas assume existence to avoid an extra roundtrip.
+	if (Identifier(name) == ic_catalog.GetDefaultSchema() &&
+	    !IRCAPI::VerifySchemaExistence(context, ic_catalog, name)) {
+		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
+			return nullptr;
 		}
-		info.SetQualifiedName(
-		    QualifiedName(info.GetQualifiedName().Catalog(), Identifier(name), info.GetQualifiedName().Name()));
-		info.internal = false;
-		// assume schema exists to avoid extra roundtrip
-		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);
-		auto inserted_entry = CreateEntryInternal(std::move(schema_entry));
-		iceberg_transaction.schemas.emplace(name, inserted_entry);
-		return inserted_entry.get();
+		throw CatalogException("default namespace '%s' does not exist in this Iceberg catalog - create it, or attach "
+		                       "with DEFAULT_SCHEMA '<namespace>'",
+		                       name);
 	}
-	iceberg_transaction.schemas.emplace(name, entry->second);
-	return entry->second.get();
+	auto &created = CreateEntryInternal(name);
+	iceberg_transaction.schemas.emplace(name, created);
+	return created.get();
 }
 
 void IcebergSchemaSet::Scan(ClientContext &context, const std::function<void(CatalogEntry &)> &callback) {
@@ -103,9 +82,9 @@ void IcebergSchemaSet::Scan(ClientContext &context, const std::function<void(Cat
 }
 
 vector<shared_ptr<IcebergSchemaEntry>> IcebergSchemaSet::GetEntries(ClientContext &context) {
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
 	auto &iceberg_transaction = IcebergTransaction::Get(context, catalog);
-	LoadEntriesInternal(context);
+	LoadEntries(context);
+	annotated_lock_guard<annotated_mutex> l(entry_lock);
 	vector<shared_ptr<IcebergSchemaEntry>> result;
 	result.reserve(entries.size() + iceberg_transaction.created_schemas.Size());
 	for (auto &entry : entries) {
@@ -131,11 +110,12 @@ void IcebergSchemaSet::AddEntry(const string &name, shared_ptr<IcebergSchemaEntr
 	D_ASSERT(entry);
 	annotated_lock_guard<annotated_mutex> l(entry_lock);
 	entries[name] = std::move(entry);
+	++namespace_changes;
 }
 
 void IcebergSchemaSet::RemoveEntry(const string &name) {
 	annotated_lock_guard<annotated_mutex> l(entry_lock);
-	entries.erase(name);
+	namespace_changes += entries.erase(name);
 }
 
 static string GetSchemaName(const vector<string> &items) {
@@ -143,57 +123,116 @@ static string GetSchemaName(const vector<string> &items) {
 }
 
 void IcebergSchemaSet::LoadEntries(ClientContext &context) {
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
-	LoadEntriesInternal(context);
-}
-
-void IcebergSchemaSet::LoadEntriesInternal(ClientContext &context) {
-	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
-	auto &iceberg_transaction = IcebergTransaction::Get(context, catalog);
-	bool schema_listed = iceberg_transaction.called_list_schemas;
-	if (schema_listed) {
+	auto &ic = catalog.Cast<IcebergCatalog>();
+	if (ic.attach_options.table_resolution == IcebergTableResolution::EAGER) {
+		RefreshCatalogMetadataIfNeeded(context, false);
 		return;
 	}
-	// The local executor drains on scope exit; the task retains its result storage until it finishes.
-	IcebergRequestExecutor executor(context, ic_catalog);
-	auto result = executor.Schedule(IcebergListSchemasRequest({}));
-	auto schemas = executor.WaitAndTakeResult(*result);
-	if (context.IsInterrupted()) {
-		throw InterruptException();
+	auto &tx = IcebergTransaction::Get(context, catalog);
+	if (!tx.called_list_schemas) {
+		auto listing = IRCAPI::GetSchemas(context, ic, {});
+		annotated_lock_guard<annotated_mutex> guard(entry_lock);
+		// An explicit lookup can reach a namespace omitted from the listing. Keep it for the permission check.
+		ApplyList(listing, false);
+		tx.called_list_schemas = true;
 	}
-	ApplyListResult(std::move(schemas));
-	iceberg_transaction.called_list_schemas = true;
 }
 
-void IcebergSchemaSet::ApplyListResult(IcebergListSchemasResult schemas) {
+bool IcebergSchemaSet::ApplyList(const vector<IRCAPISchema> &schemas, bool prune) {
+	bool changed = false;
+	unordered_set<string> listed;
 	for (auto &schema : schemas) {
 		if (schema.items.empty() ||
 		    std::any_of(schema.items.begin(), schema.items.end(), [](const string &item) { return item.empty(); })) {
 			throw InvalidConfigurationException("Iceberg catalog returned an empty namespace name");
 		}
-		CreateSchemaInfo info;
-		info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(), Identifier(GetSchemaName(schema.items)),
-		                                    info.GetQualifiedName().Name()));
-		info.internal = false;
-		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);
-		schema_entry->namespace_items = std::move(schema.items);
-		CreateEntryInternal(std::move(schema_entry));
+		auto name = GetSchemaName(schema.items);
+		if (prune) {
+			listed.insert(name);
+		}
+		auto it = entries.find(name);
+		if (it != entries.end() && it->second->DoesExist()) {
+			continue;
+		}
+		CreateEntryInternal(name)->namespace_items = schema.items;
+		changed = true;
 	}
+	if (prune) {
+		for (auto it = entries.begin(); it != entries.end();) {
+			if (!listed.count(it->first)) {
+				it->second->tables.Invalidate();
+				it = entries.erase(it);
+				changed = true;
+			} else {
+				++it;
+			}
+		}
+	}
+	return changed;
 }
 
-shared_ptr<IcebergSchemaEntry> IcebergSchemaSet::CreateEntryInternal(shared_ptr<IcebergSchemaEntry> entry) {
-	auto &name = entry->name.GetIdentifierName();
-	if (name.empty()) {
-		throw InternalException("IcebergSchemaSet::CreateEntry called with empty name");
+bool IcebergSchemaSet::RefreshCatalogMetadataIfNeeded(ClientContext &context, bool force) {
+	auto &ic = catalog.Cast<IcebergCatalog>();
+	// Metadata queries can use the entries already loaded while another refresh is in progress.
+	// An explicit refresh must wait and fetch a new listing of its own.
+	unique_lock<mutex> refresh(refresh_lock, std::defer_lock);
+	if (force) {
+		refresh.lock();
+		// A forced refresh can start before the previous listing expires. If it stops halfway
+		// through, the next scan should retry instead of reusing a partially updated catalog.
+		refreshed_at = {};
+	} else if (ic.attach_options.table_resolution == IcebergTableResolution::LAZY || !refresh.try_lock()) {
+		return true;
 	}
-	auto existing_entry = entries.find(name);
-	if (existing_entry == entries.end()) {
-		return entries.emplace(name, std::move(entry)).first->second;
+	auto now = std::chrono::steady_clock::now();
+	auto interval = std::chrono::microseconds(ic.attach_options.max_table_metadata_staleness_micros);
+	if (refreshed_at != std::chrono::steady_clock::time_point() && now - refreshed_at < interval) {
+		return true;
 	}
-	if (!existing_entry->second->DoesExist()) {
-		existing_entry->second = std::move(entry);
+	idx_t generation;
+	{
+		annotated_lock_guard<annotated_mutex> guard(entry_lock);
+		generation = namespace_changes;
 	}
-	return existing_entry->second;
+	auto listed = IRCAPI::GetSchemas(context, ic, {});
+	// A later request can be interrupted after readers have already seen some replacements.
+	struct RefreshChanges {
+		IcebergCatalog &catalog;
+		bool changed = false;
+		~RefreshChanges() {
+			if (changed) {
+				catalog.IncrementCatalogVersion();
+			}
+		}
+	} changes {ic};
+	vector<shared_ptr<IcebergSchemaEntry>> schemas;
+	{
+		annotated_lock_guard<annotated_mutex> guard(entry_lock);
+		if (generation != namespace_changes) {
+			return false;
+		}
+		changes.changed = ApplyList(listed, true);
+		for (auto &item : listed) {
+			schemas.push_back(entries.at(GetSchemaName(item.items)));
+		}
+	}
+
+	bool success = true;
+	for (auto &schema : schemas) {
+		context.InterruptCheck();
+		success &= schema->tables.Refresh(context, changes.changed);
+	}
+	context.InterruptCheck();
+	refreshed_at = now;
+	return success;
+}
+
+const shared_ptr<IcebergSchemaEntry> &IcebergSchemaSet::CreateEntryInternal(const string &name) {
+	CreateSchemaInfo info;
+	info.SetQualifiedName(
+	    QualifiedName(info.GetQualifiedName().Catalog(), Identifier(name), info.GetQualifiedName().Name()));
+	info.internal = false;
+	return entries.insert_or_assign(name, make_shared_ptr<IcebergSchemaEntry>(catalog, info)).first->second;
 }
 
 } // namespace duckdb

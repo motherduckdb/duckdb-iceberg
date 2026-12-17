@@ -24,10 +24,7 @@ void UnsupportedIcebergViewEntry::BindView(ClientContext &context, BindViewActio
 }
 
 unique_ptr<CreateInfo> UnsupportedIcebergViewEntry::GetInfo() const {
-	auto info = make_uniq<CreateViewInfo>(schema, name);
-	info->sql = sql;
-	info->aliases = aliases;
-	return std::move(info);
+	throw BinderException("Cannot copy Iceberg view %s: %s", name, reason);
 }
 
 string UnsupportedIcebergViewEntry::ToSQL() const {
@@ -35,7 +32,7 @@ string UnsupportedIcebergViewEntry::ToSQL() const {
 }
 
 unique_ptr<CatalogEntry> UnsupportedIcebergViewEntry::Copy(ClientContext &context) const {
-	auto info = GetInfo();
+	auto info = ViewCatalogEntry::GetInfo();
 	return make_uniq<UnsupportedIcebergViewEntry>(catalog, schema, info->Cast<CreateViewInfo>(), reason);
 }
 

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "catalog/iceberg_load_cache.hpp"
+
 #include "catalog/rest/api/catalog_api.hpp"
 #include "catalog/rest/iceberg_request_executor.hpp"
 #include "duckdb/common/unordered_map.hpp"
@@ -18,7 +20,6 @@ namespace duckdb {
 class IcebergCatalog;
 class IcebergTransaction;
 class SQLStatement;
-class LoadTableCachePublication;
 
 //! Binding resolves the tables of a query one at a time, and each lookup of an Iceberg table waits for its own
 //! LoadTable request. Before binding, the planner extension's pre-bind function passes the statement, and this
