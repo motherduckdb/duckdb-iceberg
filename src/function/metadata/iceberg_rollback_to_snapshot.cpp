@@ -116,7 +116,7 @@ static void IcebergRollbackToSnapshotFunction(ClientContext &context, TableFunct
 	}
 
 	auto &iceberg_transaction = IcebergTransaction::Get(context, iceberg_table->catalog);
-	ApplyTableUpdate(table_info, iceberg_transaction, [&](IcebergTable &tbl) {
+	ApplyTableUpdate(context, table_info, iceberg_transaction, [&](IcebergTable &tbl) {
 		auto &transaction_data = tbl.GetOrCreateTransactionData(iceberg_transaction);
 		transaction_data.TableRollbackToSnapshot(bind_data.snapshot_id);
 	});

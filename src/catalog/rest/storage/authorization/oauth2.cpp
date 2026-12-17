@@ -116,7 +116,7 @@ static const ClientCredentials &GetClientCredentials(const OAuth2Credentials &cr
 }
 
 //! Helper function to fetch OAuth2 token and parse full response (RFC 6749).
-//! Relies on DuckDB's built-in HTTP retry infrastructure (RunRequestWithRetry) for transient errors.
+//! Relies on DuckDB's built-in HTTP retry infrastructure (HTTPUtil::Request) for transient errors.
 static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientContext &context,
                                                                      const OAuth2Credentials &credentials,
                                                                      const string &uri, const string &scope) {
@@ -504,7 +504,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		headers.Insert(entry.first, entry.second);
 	}
 	if (!bearer_token.empty()) {
-		headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+		headers.Set("Authorization", StringUtil::Format("Bearer %s", bearer_token));
 	}
 
 	auto response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
@@ -524,7 +524,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		}
 		// Lock released before retry -- avoid serializing catalog requests
 		if (should_retry) {
-			headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+			headers.Set("Authorization", StringUtil::Format("Bearer %s", bearer_token));
 			response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
 		}
 	}

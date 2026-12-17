@@ -42,7 +42,7 @@ unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const stri
 	}
 	binder->bind_context.AddGenericBinding(binder->GenerateTableIndex(), "iceberg_row", names, types);
 	WhereBinder expression_binder(*binder, context);
-	auto result = expression_binder.Bind(expressions[0]);
+	auto result = expression_binder.Bind(*expressions[0]);
 	if (!result->IsConsistent()) {
 		throw BinderException("Iceberg row_filter must be deterministic");
 	}
@@ -63,7 +63,10 @@ TableFilterSet IcebergRowFilter::TableFilters(ClientContext &context, const Expr
 		}
 	}
 	vector<FilterPushdownResult> results;
-	return combiner.GenerateTableScanFilters(columns, results);
+	TableFilterSet filters;
+	combiner.GenerateTableScanFilters(filters, columns, results);
+	always_false = filters.Finalize() == FilterResult::UNSATISFIABLE;
+	return filters;
 }
 
 } // namespace duckdb

@@ -23,7 +23,7 @@ class IcebergMergeDeleteCollector;
 
 struct IcebergTransactionData {
 public:
-	IcebergTransactionData(ClientContext &context, IcebergTransaction &transaction, const IcebergTable &table_info);
+	IcebergTransactionData(IcebergTransaction &transaction, const IcebergTable &table_info);
 
 public:
 	int64_t GetCommitRetryCount() const;
@@ -32,15 +32,17 @@ public:
 	//! Whether this transaction stages a DELETE snapshot; gates the commit-retry safety check.
 	bool ContainsDelete() const;
 	bool IsFileInvalidated(const IcebergFileIdentity &file) const;
-	shared_ptr<IcebergMergeDeleteCollector> GetMergeDeleteCollector(idx_t action_count);
+	shared_ptr<IcebergMergeDeleteCollector> GetMergeDeleteCollector(ClientContext &context, idx_t action_count);
 	void VerifyMergeDeletesComplete() const;
 
-	void AddSnapshot(IcebergSnapshotOperationType operation, vector<IcebergManifestEntry> &&data_files,
-	                 IcebergManifestDeletes &&altered_manifests, bool merge_action = false);
-	void AddDeleteSnapshot(partitioned_manifest_entry_map_t &&delete_files, IcebergManifestDeletes &&altered_manifests,
-	                       bool merge_action = false);
-	void AddUpdateSnapshot(partitioned_manifest_entry_map_t &&delete_files, vector<IcebergManifestEntry> &&data_files,
+	void AddSnapshot(ClientContext &context, IcebergSnapshotOperationType operation,
+	                 vector<IcebergManifestEntry> &&data_files, IcebergManifestDeletes &&altered_manifests,
+	                 bool merge_action = false);
+	void AddDeleteSnapshot(ClientContext &context, partitioned_manifest_entry_map_t &&delete_files,
 	                       IcebergManifestDeletes &&altered_manifests, bool merge_action = false);
+	void AddUpdateSnapshot(ClientContext &context, partitioned_manifest_entry_map_t &&delete_files,
+	                       vector<IcebergManifestEntry> &&data_files, IcebergManifestDeletes &&altered_manifests,
+	                       bool merge_action = false);
 	// add a schema update for a table
 	void TableAddSchema(int32_t schema_id);
 	void TableSetCurrentSchema(int32_t schema_id);
@@ -63,12 +65,13 @@ public:
 	void TableRollbackToSnapshot(int64_t snapshot_id);
 
 private:
-	void CacheExistingManifestList(lock_guard<mutex> &guard, const IcebergTableMetadata &metadata);
+	void CacheExistingManifestList(ClientContext &context, lock_guard<mutex> &guard,
+	                               const IcebergTableMetadata &metadata);
 	//! Retains one pending delete manifest per partition spec present in 'delete_files'.
 	void AddPendingDeleteManifests(IcebergAddSnapshot &add_snapshot, partitioned_manifest_entry_map_t &&delete_files);
 	//! Called with lock held, since MERGE action pipelines may finalize concurrently.
-	void AddSnapshotUpdate(unique_ptr<IcebergAddSnapshot> add_snapshot, IcebergManifestDeletes &&altered_manifests,
-	                       bool merge_action);
+	void AddSnapshotUpdate(ClientContext &context, unique_ptr<IcebergAddSnapshot> add_snapshot,
+	                       IcebergManifestDeletes &&altered_manifests, bool merge_action);
 	//! Advance the owning transaction's catalog version: called when a real catalog change is staged.
 	void MarkChanged();
 
@@ -87,7 +90,6 @@ public:
 	int32_t initial_default_spec_id = 0;
 	optional_idx initial_default_sort_order_id;
 
-	ClientContext &context;
 	IcebergTransaction &transaction;
 	const IcebergTable &table_info;
 	//! Transaction-wide invalidated file paths, tagged with the alter that first invalidated them

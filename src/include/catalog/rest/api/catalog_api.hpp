@@ -150,6 +150,8 @@ public:
 class IRCAPI {
 public:
 	static const string API_VERSION_1;
+	//! Report an unsuccessful API response with its HTTP context.
+	[[noreturn]] static void ThrowException(const string &url, const HTTPResponse &response, const string &method);
 	//! Returns 'nullopt' if the catalog refused the listing, which must not be read as "the schema is empty".
 	static IcebergListTablesResult GetTables(ClientContext &context, IcebergCatalog &catalog,
 	                                         const IcebergSchemaEntry &schema);

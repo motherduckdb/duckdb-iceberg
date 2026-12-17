@@ -14,6 +14,7 @@ using Identifier = std::pair<Namespace, string>;
 struct Reply {
 	int status;
 	Json body;
+	map<string, string> headers;
 };
 
 class Catalog {

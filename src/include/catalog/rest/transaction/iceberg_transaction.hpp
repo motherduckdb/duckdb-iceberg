@@ -32,7 +32,7 @@ public:
 		return *catalog_table;
 	}
 	const IcebergTable &GetInfo() const;
-	IcebergTable &GetOrCreateTransactionInfo(IcebergTransaction &transaction);
+	IcebergTable &GetOrCreateTransactionInfo(ClientContext &context);
 
 public:
 	bool IsDroppedOrRenamed() const {
@@ -67,12 +67,12 @@ public:
 	friend struct IcebergTransactionData;
 	friend struct IcebergTransactionAlterUpdate;
 
-	IcebergTransaction(IcebergCatalog &ic_catalog, TransactionManager &manager, ClientContext &context);
+	IcebergTransaction(IcebergCatalog &ic_catalog, TransactionManager &manager, Context &context);
 	~IcebergTransaction() override;
 
 public:
 	void Start();
-	void Commit();
+	void Commit(ClientContext &context);
 	void Rollback();
 	static IcebergTransaction &Get(ClientContext &context, Catalog &catalog);
 	AccessMode GetAccessMode() const {
@@ -94,14 +94,14 @@ public:
 	IcebergTransactionTableState &SetCatalogTableState(shared_ptr<IcebergTable> table);
 	IcebergTransactionTableState &SetTransactionTableState(const string &table_key, IcebergTable &&table,
 	                                                       IcebergTableStatus status);
-	IcebergTransactionTableState &GetOrCreateTransactionTableState(const IcebergTable &table);
+	IcebergTransactionTableState &GetOrCreateTransactionTableState(ClientContext &context, const IcebergTable &table);
 	IcebergTransactionTableState &SetLatestTableState(const string &table_key, IcebergTableStatus status);
-	bool StartedBefore(timestamp_ms_t timestamp_ms) const;
+	bool StartedBefore(ClientContext &context, timestamp_ms_t timestamp_ms) const;
 	//! Record that this transaction staged a catalog change, advancing its transaction-local catalog version.
 	void MarkCatalogChanged();
 	IcebergTransactionAlterUpdate &GetOrCreateAlter();
-	IcebergTable &DeleteTable(IcebergTable &table);
-	IcebergTable &RenameTable(IcebergTable &table, const string &new_name);
+	IcebergTable &DeleteTable(ClientContext &context, IcebergTable &table);
+	IcebergTable &RenameTable(ClientContext &context, IcebergTable &table, const string &new_name);
 	bool MultiTableCommitAvailable() const;
 
 public:
@@ -179,7 +179,7 @@ public:
 	unordered_map<string, SchemaPropertyUpdates> schema_property_updates;
 };
 
-void ApplyTableUpdate(IcebergTable &table_info, IcebergTransaction &iceberg_transaction,
+void ApplyTableUpdate(ClientContext &context, IcebergTable &table_info, IcebergTransaction &iceberg_transaction,
                       const std::function<void(IcebergTable &)> &callback);
 
 } // namespace duckdb

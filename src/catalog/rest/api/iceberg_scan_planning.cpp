@@ -11,6 +11,7 @@
 #include "duckdb/common/json_document.hpp"
 
 #include "iceberg_logging.hpp"
+#include "catalog/rest/api/catalog_api.hpp"
 #include "catalog/rest/api/catalog_utils.hpp"
 #include "catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
 #include "catalog/rest/catalog_entry/table/iceberg_table.hpp"
@@ -514,8 +515,13 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 				cancel_endpoint.AddPathComponent(IRCPathComponent::RegularComponent(*active_plan_id));
 				auto cancel_headers = PlanningHeaders(context);
 				cancel_headers.Insert("Idempotency-Key", UUID::ToString(UUID::GenerateRandomUUID()));
-				table_info.catalog.auth_handler->Request(RequestType::DELETE_REQUEST, context, cancel_endpoint,
-				                                         cancel_headers);
+				auto cancel_response = table_info.catalog.auth_handler->Request(RequestType::DELETE_REQUEST, context,
+				                                                                cancel_endpoint, cancel_headers);
+				// Tolerate 404/410 during best-effort cleanup.
+				if (!cancel_response->Success() && cancel_response->status != HTTPStatusCode::NotFound_404 &&
+				    cancel_response->status != HTTPStatusCode::Gone_410) {
+					IRCAPI::ThrowException(cancel_response->url, *cancel_response, "DELETE");
+				}
 			} catch (std::exception &e) {
 				auto error = ErrorData(e);
 				DUCKDB_LOG(context, IcebergLogType,
