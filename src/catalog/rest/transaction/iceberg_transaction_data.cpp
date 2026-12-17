@@ -398,7 +398,7 @@ void IcebergTransactionData::TableRemoveProperties(const vector<string> &propert
 }
 
 void IcebergTransactionData::MarkChanged() {
-	IcebergTransaction::Get(context, table_info.catalog).MarkCatalogChanged();
+	transaction.MarkCatalogChanged();
 }
 
 void IcebergTransactionData::TableSetLocation() {
