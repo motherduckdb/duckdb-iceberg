@@ -145,14 +145,15 @@ IcebergTaskExecutor::IcebergTaskExecutor(ClientContext &context, shared_ptr<Iceb
 			    expr = make_uniq<BoundReferenceExpression>(expr->GetReturnType(), index);
 		    });
 		//! Remap the extracted filters' target columns to the same scan order for Parquet initialization.
-		for (auto &entry : schema_filters) {
+		schema_filters.RemapColumns([&](ProjectionIndex column) {
 			for (idx_t i = 0; i < column_indexes.size(); i++) {
-				if (column_indexes[i] == ColumnIndex(entry.GetIndex().GetIndex())) {
-					filters.PushFilter(ProjectionIndex(i), entry.TakeFilter());
-					break;
+				if (column_indexes[i] == ColumnIndex(column.GetIndex())) {
+					return ProjectionIndex(i);
 				}
 			}
-		}
+			throw InternalException("iceberg_scan_tasks: filter column is missing from the scan");
+		});
+		filters = std::move(schema_filters);
 	}
 	for (auto &column : column_indexes) {
 		if (column.IsVirtualColumn()) {

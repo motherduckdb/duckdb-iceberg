@@ -504,7 +504,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		headers.Insert(entry.first, entry.second);
 	}
 	if (!bearer_token.empty()) {
-		headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+		headers.Set("Authorization", StringUtil::Format("Bearer %s", bearer_token));
 	}
 
 	auto response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
@@ -524,7 +524,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		}
 		// Lock released before retry -- avoid serializing catalog requests
 		if (should_retry) {
-			headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+			headers.Set("Authorization", StringUtil::Format("Bearer %s", bearer_token));
 			response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
 		}
 	}

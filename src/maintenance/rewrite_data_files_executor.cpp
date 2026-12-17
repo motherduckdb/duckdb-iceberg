@@ -73,10 +73,10 @@ void CommitRewrite(ClientContext &context, const RewritePlan &plan, RewriteExecu
 		deletes.InvalidateFile(cand.file_path);
 	}
 
-	ApplyTableUpdate(table_info, iceberg_transaction, [&](IcebergTable &tbl) {
+	ApplyTableUpdate(context, table_info, iceberg_transaction, [&](IcebergTable &tbl) {
 		ValidateRewriteSnapshot(plan, tbl, "transaction commit");
 		auto &transaction_data = tbl.GetOrCreateTransactionData(iceberg_transaction);
-		transaction_data.AddSnapshot(IcebergSnapshotOperationType::REPLACE, std::move(result.new_entries),
+		transaction_data.AddSnapshot(context, IcebergSnapshotOperationType::REPLACE, std::move(result.new_entries),
 		                             std::move(deletes));
 	});
 }

@@ -18,7 +18,8 @@
 #include "duckdb/planner/operator/logical_get.hpp"
 #include "duckdb/planner/operator/logical_comparison_join.hpp"
 #include "duckdb/storage/table/row_group_reorderer.hpp"
-#include "duckdb/common/file_opener.hpp"
+#include "duckdb/common/file_lookup_info.hpp"
+#include "duckdb/main/context.hpp"
 #include "duckdb/common/file_system.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
 
@@ -57,7 +58,7 @@ virtual_column_map_t IcebergVirtualColumns(ClientContext &context, optional_ptr<
 	return result;
 }
 
-static void IcebergScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
+static void IcebergScanSerialize(Serializer &serializer, const optional_ptr<const FunctionData> bind_data,
                                  const BoundTableFunction &function) {
 	throw NotImplementedException("IcebergScan serialization not implemented");
 }
@@ -93,8 +94,8 @@ BindInfo IcebergBindInfo(TableFunctionGetBindInfoInput &input) {
 	return result;
 }
 
-static void IcebergSetScanOrder(unique_ptr<RowGroupOrderOptions> order_options, optional_ptr<FunctionData> bind_data) {
-	auto &multi_file_data = bind_data->Cast<MultiFileBindData>();
+static void IcebergSetScanOrder(unique_ptr<RowGroupOrderOptions> order_options, cow_ptr<FunctionData> &bind_data) {
+	auto &multi_file_data = bind_data.write().Cast<MultiFileBindData>();
 	auto &file_list = multi_file_data.file_list->Cast<IcebergMultiFileList>();
 	file_list.GetScanPlanner().SetScanOrder(std::move(order_options));
 }

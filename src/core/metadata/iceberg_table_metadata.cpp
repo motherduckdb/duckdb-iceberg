@@ -369,9 +369,9 @@ rest_api_objects::TableMetadata IcebergTableMetadata::Parse(const string &path, 
                                                             const string &metadata_compression_codec) {
 	string json_content;
 	if (metadata_compression_codec == "gzip" || StringUtil::EndsWith(path, "gz.metadata.json")) {
-		json_content = IcebergUtils::GzFileToString(path, fs);
+		json_content = IcebergUtils::GzFileToString(path, fs, CachingMode::CACHE_REMOTE_ONLY);
 	} else {
-		json_content = IcebergUtils::FileToString(path, fs);
+		json_content = IcebergUtils::FileToString(path, fs, CachingMode::CACHE_REMOTE_ONLY);
 	}
 	auto doc = JSONDocument::Parse(json_content.c_str(), json_content.size());
 	return rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());

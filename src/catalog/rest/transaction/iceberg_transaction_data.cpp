@@ -81,9 +81,8 @@ static optional<int64_t> LoadExistingManifestList(ClientContext &context, const 
 	return base_snapshot_id;
 }
 
-IcebergTransactionData::IcebergTransactionData(ClientContext &context, IcebergTransaction &transaction,
-                                               const IcebergTable &table_info)
-    : context(context), transaction(transaction), table_info(table_info) {
+IcebergTransactionData::IcebergTransactionData(IcebergTransaction &transaction, const IcebergTable &table_info)
+    : transaction(transaction), table_info(table_info) {
 	initial_table_uuid = table_info.table_metadata.table_uuid;
 	initial_format_version = table_info.table_metadata.iceberg_version;
 	initial_schema_id = table_info.table_metadata.GetCurrentSchemaId();
@@ -135,9 +134,10 @@ bool IcebergTransactionData::IsFileInvalidated(const IcebergFileIdentity &file) 
 	return manifest_deletes.IsInvalidated(file);
 }
 
-shared_ptr<IcebergMergeDeleteCollector> IcebergTransactionData::GetMergeDeleteCollector(idx_t action_count) {
+shared_ptr<IcebergMergeDeleteCollector> IcebergTransactionData::GetMergeDeleteCollector(ClientContext &context,
+                                                                                        idx_t action_count) {
 	lock_guard<mutex> guard(lock);
-	auto query_id = transaction.active_query.load();
+	auto query_id = context.transaction.GetActiveQuery();
 	if (!merge_delete_query_id || *merge_delete_query_id != query_id) {
 		VerifyMergeDeletesComplete();
 		merge_delete_collector = make_shared_ptr<IcebergMergeDeleteCollector>(action_count);
@@ -189,7 +189,8 @@ bool IcebergTransactionData::RetryStateMatches(const IcebergTable &table) const 
 	return true;
 }
 
-void IcebergTransactionData::CacheExistingManifestList(lock_guard<mutex> &guard, const IcebergTableMetadata &metadata) {
+void IcebergTransactionData::CacheExistingManifestList(ClientContext &context, lock_guard<mutex> &guard,
+                                                       const IcebergTableMetadata &metadata) {
 	if (!alters.empty()) {
 		return;
 	}
@@ -197,14 +198,14 @@ void IcebergTransactionData::CacheExistingManifestList(lock_guard<mutex> &guard,
 	scan_sequence_number = metadata.last_sequence_number + 1;
 }
 
-void IcebergTransactionData::AddSnapshot(IcebergSnapshotOperationType operation,
+void IcebergTransactionData::AddSnapshot(ClientContext &context, IcebergSnapshotOperationType operation,
                                          vector<IcebergManifestEntry> &&data_files,
                                          IcebergManifestDeletes &&altered_manifests, bool merge_action) {
 	//! Serialize snapshot operations so transaction scans retain their insertion order.
 	lock_guard<mutex> guard(lock);
 
 	auto &table_metadata = table_info.table_metadata;
-	CacheExistingManifestList(guard, table_metadata);
+	CacheExistingManifestList(context, guard, table_metadata);
 
 	IcebergManifestContentType manifest_content_type;
 	switch (operation) {
@@ -225,7 +226,7 @@ void IcebergTransactionData::AddSnapshot(IcebergSnapshotOperationType operation,
 	if (table_metadata.current_snapshot_id) {
 		TableAddAssertCurrentSchemaId();
 	}
-	AddSnapshotUpdate(std::move(add_snapshot), std::move(altered_manifests), merge_action);
+	AddSnapshotUpdate(context, std::move(add_snapshot), std::move(altered_manifests), merge_action);
 }
 
 void IcebergTransactionData::AddPendingDeleteManifests(IcebergAddSnapshot &add_snapshot,
@@ -240,10 +241,10 @@ void IcebergTransactionData::AddPendingDeleteManifests(IcebergAddSnapshot &add_s
 	}
 }
 
-void IcebergTransactionData::AddSnapshotUpdate(unique_ptr<IcebergAddSnapshot> add_snapshot,
+void IcebergTransactionData::AddSnapshotUpdate(ClientContext &context, unique_ptr<IcebergAddSnapshot> add_snapshot,
                                                IcebergManifestDeletes &&altered_manifests, bool merge_action) {
 	// All action sinks share this execution's query ID; a later statement gets a different ID.
-	auto query_id = transaction.active_query.load();
+	auto query_id = context.transaction.GetActiveQuery();
 	if (merge_action && merge_query_id && *merge_query_id == query_id) {
 		// Keeping one alter gives every action the same transaction-local sequence number.
 		auto &snapshot = alters[merge_alter_index].get();
@@ -273,13 +274,13 @@ void IcebergTransactionData::AddSnapshotUpdate(unique_ptr<IcebergAddSnapshot> ad
 	// HasTransactionUpdates()/GetLatestSchema(), which does not depend on the catalog version.
 }
 
-void IcebergTransactionData::AddDeleteSnapshot(partitioned_manifest_entry_map_t &&delete_files,
+void IcebergTransactionData::AddDeleteSnapshot(ClientContext &context, partitioned_manifest_entry_map_t &&delete_files,
                                                IcebergManifestDeletes &&altered_manifests, bool merge_action) {
 	//! Serialize snapshot operations so transaction scans retain their insertion order.
 	lock_guard<mutex> guard(lock);
 
 	auto &table_metadata = table_info.table_metadata;
-	CacheExistingManifestList(guard, table_metadata);
+	CacheExistingManifestList(context, guard, table_metadata);
 
 	auto add_snapshot = make_uniq<IcebergAddSnapshot>(table_info, IcebergSnapshotOperationType::DELETE);
 	AddPendingDeleteManifests(*add_snapshot, std::move(delete_files));
@@ -287,10 +288,10 @@ void IcebergTransactionData::AddDeleteSnapshot(partitioned_manifest_entry_map_t 
 	if (table_metadata.current_snapshot_id) {
 		TableAddAssertCurrentSchemaId();
 	}
-	AddSnapshotUpdate(std::move(add_snapshot), std::move(altered_manifests), merge_action);
+	AddSnapshotUpdate(context, std::move(add_snapshot), std::move(altered_manifests), merge_action);
 }
 
-void IcebergTransactionData::AddUpdateSnapshot(partitioned_manifest_entry_map_t &&delete_files,
+void IcebergTransactionData::AddUpdateSnapshot(ClientContext &context, partitioned_manifest_entry_map_t &&delete_files,
                                                vector<IcebergManifestEntry> &&data_files,
                                                IcebergManifestDeletes &&altered_manifests, bool merge_action) {
 	//! Serialize snapshot operations so transaction scans retain their insertion order.
@@ -298,7 +299,7 @@ void IcebergTransactionData::AddUpdateSnapshot(partitioned_manifest_entry_map_t 
 
 	auto &table_metadata = table_info.table_metadata;
 
-	CacheExistingManifestList(guard, table_metadata);
+	CacheExistingManifestList(context, guard, table_metadata);
 
 	auto data_manifest_metadata =
 	    IcebergManifestMetadata::FromTableMetadata(table_metadata, IcebergManifestContentType::DATA);
@@ -306,7 +307,7 @@ void IcebergTransactionData::AddUpdateSnapshot(partitioned_manifest_entry_map_t 
 	auto add_snapshot = make_uniq<IcebergAddSnapshot>(table_info);
 	AddPendingDeleteManifests(*add_snapshot, std::move(delete_files));
 	add_snapshot->AddPendingManifest(IcebergPendingManifest(data_manifest_metadata, std::move(data_files)));
-	AddSnapshotUpdate(std::move(add_snapshot), std::move(altered_manifests), merge_action);
+	AddSnapshotUpdate(context, std::move(add_snapshot), std::move(altered_manifests), merge_action);
 }
 
 void IcebergTransactionData::TableAddSchema(int32_t schema_id) {

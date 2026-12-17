@@ -60,7 +60,8 @@ vector<string> IRCAPI::ParseSchemaName(const string &namespace_name) {
 
 	if (response.HasRequestError()) {
 		//! Request error - this means something went wrong performing the request
-		throw IOException("%s request to endpoint '%s' failed: (ERROR %s)", method, url, response.GetRequestError());
+		throw IOException("%s request to endpoint '%s' failed: (ERROR %s)", method, url,
+		                  response.GetRequestError().ToString());
 	}
 	unique_ptr<JSONDocument> error_doc;
 	auto error_obj = ICUtils::GetErrorMessage(response.body, error_doc);

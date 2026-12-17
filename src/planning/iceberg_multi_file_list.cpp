@@ -90,7 +90,7 @@ IcebergDeletePlan IcebergMultiFileList::ProcessDeletes(const IcebergFileScanTask
 unique_ptr<IcebergMultiFileList>
 IcebergMultiFileList::PushdownInternal(TableFilterSet &new_filters, const vector<ColumnIndex> &column_indexes) const {
 	IcebergTableFilters result_filter_set;
-	for (auto &entry : new_filters) {
+	for (auto &entry : new_filters.ColumnFilters()) {
 		auto projection_index = ProjectionIndex(entry.GetIndex().GetIndex());
 		auto &column_index = column_indexes[projection_index];
 		auto primary_index = column_index.GetPrimaryIndex();
@@ -117,9 +117,9 @@ IcebergMultiFileList::DynamicFilterPushdown(MultiFileDynamicPushdownInfo &pushdo
 	}
 
 	auto filters_copy = filters.Copy();
-	D_ASSERT(filters_copy->FilterCount() >= planner->Filters().FilterCount());
+	D_ASSERT(filters_copy->ColumnFilterCount() >= planner->Filters().FilterCount());
 	bool filters_changed = false;
-	for (auto &entry : filters) {
+	for (auto &entry : filters.ColumnFilters()) {
 		auto &filter =
 		    ExpressionFilter::GetExpressionFilter(entry.Filter(), "IcebergMultiFileList::DynamicFilterPushdown");
 		auto column_id = column_indexes[entry.GetIndex().GetIndex()];
@@ -142,7 +142,9 @@ unique_ptr<MultiFileList> IcebergMultiFileList::ComplexFilterPushdown(ClientCont
 		combiner.AddFilter(filter->Copy());
 	}
 	vector<FilterPushdownResult> unused;
-	auto filter_set = combiner.GenerateTableScanFilters(info.column_indexes, unused);
+	TableFilterSet filter_set;
+	combiner.GenerateTableScanFilters(filter_set, info.column_indexes, unused);
+	filter_set.Finalize();
 	if (!filter_set.HasFilters()) {
 		return nullptr;
 	}

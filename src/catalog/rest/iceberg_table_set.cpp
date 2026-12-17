@@ -253,7 +253,7 @@ void IcebergTableSet::DropEntry(ClientContext &context, DropInfo &info, bool del
 
 	// Add the table to the transaction's deleted tables.
 	auto &transaction = IcebergTransaction::Get(context, catalog).Cast<IcebergTransaction>();
-	auto &table = transaction.DeleteTable(*entry->second);
+	auto &table = transaction.DeleteTable(context, *entry->second);
 	//! FIXME: Schema versions point back to their IcebergTable and must be reinitialized after the copy.
 	table.InitSchemaVersions();
 }
@@ -347,8 +347,7 @@ void IcebergTableSet::ApplyListResult(IcebergListTablesResult tables) {
 
 static Value ParseTableProperty(TableFunctionBinder &binder, ClientContext &context, const ParsedExpression &expr_ref,
                                 const string &property_name, const LogicalType &type) {
-	auto expr = expr_ref.Copy();
-	auto bound_expr = binder.Bind(expr);
+	auto bound_expr = binder.Bind(expr_ref);
 	if (bound_expr->HasParameter()) {
 		throw ParameterNotResolvedException();
 	}
@@ -556,8 +555,8 @@ optional_ptr<CatalogEntry> IcebergTableSet::GetEntry(ClientContext &context, con
 	}
 	iceberg_transaction.tables[table_key] = new_version;
 	auto &state = iceberg_transaction.SetCatalogTableState(new_version);
-	if (iceberg_transaction.StartedBefore(table_info.table_metadata.last_updated_ms)) {
-		state.GetOrCreateTransactionInfo(iceberg_transaction);
+	if (iceberg_transaction.StartedBefore(context, table_info.table_metadata.last_updated_ms)) {
+		state.GetOrCreateTransactionInfo(context);
 	}
 	return state.GetInfo().GetSchemaVersion(at);
 }

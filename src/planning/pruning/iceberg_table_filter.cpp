@@ -153,7 +153,7 @@ bool IcebergTableFilters::FiltersEqual(const ExpressionFilter &left, const Expre
 	if (left.Equals(right)) {
 		return true;
 	}
-	if (left.column_indexes != right.column_indexes) {
+	if (left.GetColumnIndexes() != right.GetColumnIndexes()) {
 		return false;
 	}
 	// Loadable extensions can have their own copies of DuckDB's optional-filter callbacks.

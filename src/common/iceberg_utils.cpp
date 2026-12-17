@@ -2,7 +2,7 @@
 
 #include "duckdb.hpp"
 #include "duckdb/common/exception.hpp"
-#include "duckdb/common/gzip_file_system.hpp"
+#include "duckdb/common/gzip/gzip_stream.hpp"
 #include "duckdb/main/database_manager.hpp"
 #include "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/view_catalog_entry.hpp"
@@ -90,7 +90,7 @@ idx_t IcebergUtils::CountOccurrences(const string &input, const string &to_find)
 	return count;
 }
 
-string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
+string IcebergUtils::FileToString(const string &path, FileSystem &fs, CachingMode caching_mode) {
 	// This function is used to read table metadata files (e.g., metadata.json).
 	//
 	// We intentionally avoid calling GetFileSize() to pre-allocate the result buffer because
@@ -103,7 +103,9 @@ string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
 	//
 	// We read directly into the result string's buffer to avoid an intermediate copy,
 	// growing the buffer 2x when space runs out (amortized O(1) per byte).
-	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ);
+	FileOpenFlags flags(FileFlags::FILE_FLAGS_READ);
+	flags.SetCachingMode(caching_mode);
+	auto handle = fs.OpenFile(path, flags);
 	string result;
 	idx_t capacity = 32768;
 	idx_t size = 0;
@@ -256,17 +258,16 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(ClientContext &contex
 
 	auto table_location = GetStorageLocation(context, input);
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto caching_fs = make_shared_ptr<CachingFileSystemWrapper>(fs, *context.db);
 	auto metadata_path = IcebergTableMetadata::GetMetaDataPath(context, table_location, fs, options);
-	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, *caching_fs, options.metadata_compression_codec);
+	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, fs, options.metadata_compression_codec);
 	return IcebergResolvedMetadata(std::move(table_location), IcebergTableMetadata::FromTableMetadata(table_metadata));
 }
 
 // Function to decompress a gz file content string
-string IcebergUtils::GzFileToString(const string &path, FileSystem &fs) {
+string IcebergUtils::GzFileToString(const string &path, FileSystem &fs, CachingMode caching_mode) {
 	// Initialize zlib variables
-	string gzipped_string = FileToString(path, fs);
-	return GZipFileSystem::UncompressGZIPString(gzipped_string);
+	string gzipped_string = FileToString(path, fs, caching_mode);
+	return GZipStream::DecompressString(gzipped_string);
 }
 
 string IcebergUtils::GetFullPath(const string &iceberg_path, const string &relative_file_path, FileSystem &fs) {

@@ -99,7 +99,7 @@ unique_ptr<GlobalSinkState> IcebergDelete::GetGlobalSinkState(ClientContext &con
 	if (merge_delete_action_index.IsValid()) {
 		auto &transaction = IcebergTransaction::Get(context, table.catalog);
 		auto &transaction_data = table.table_info.GetOrCreateTransactionData(transaction);
-		result->merge_deletes = transaction_data.GetMergeDeleteCollector(merge_delete_action_count);
+		result->merge_deletes = transaction_data.GetMergeDeleteCollector(context, merge_delete_action_count);
 	}
 	return std::move(result);
 }
@@ -343,9 +343,9 @@ void IcebergDelete::FinalizeMergeDeletes(ClientContext &context, IcebergDeleteGl
 	WriteDeletes(context, *pending_deletes, global_state.write_result);
 	auto manifest_entries = GenerateDeleteManifestEntries(global_state);
 	auto &transaction = IcebergTransaction::Get(context, table.catalog);
-	ApplyTableUpdate(table.table_info, transaction, [&](IcebergTable &tbl) {
+	ApplyTableUpdate(context, table.table_info, transaction, [&](IcebergTable &tbl) {
 		auto &transaction_data = tbl.GetOrCreateTransactionData(transaction);
-		transaction_data.AddDeleteSnapshot(std::move(manifest_entries),
+		transaction_data.AddDeleteSnapshot(context, std::move(manifest_entries),
 		                                   std::move(global_state.write_result.altered_manifests), true);
 	});
 }
@@ -519,9 +519,9 @@ SinkFinalizeType IcebergDelete::Finalize(Pipeline &pipeline, Event &event, Clien
 	auto iceberg_delete_files = GenerateDeleteManifestEntries(global_state);
 
 	if (!global_state.write_result.written_files.empty()) {
-		ApplyTableUpdate(table_info, iceberg_transaction, [&](IcebergTable &tbl) {
+		ApplyTableUpdate(context, table_info, iceberg_transaction, [&](IcebergTable &tbl) {
 			auto &transaction_data = tbl.GetOrCreateTransactionData(iceberg_transaction);
-			transaction_data.AddDeleteSnapshot(std::move(iceberg_delete_files),
+			transaction_data.AddDeleteSnapshot(context, std::move(iceberg_delete_files),
 			                                   std::move(global_state.write_result.altered_manifests), merge_action);
 		});
 	}
@@ -593,7 +593,7 @@ PhysicalOperator &IcebergCatalog::PlanDeleteOperation(ClientContext &context, Ph
 
 	auto &irc_transaction = IcebergTransaction::Get(context, *this);
 	auto &alter = irc_transaction.GetOrCreateAlter();
-	auto &updated_table = alter.GetOrInitializeTable(table_entry.table_info);
+	auto &updated_table = alter.GetOrInitializeTable(context, table_entry.table_info);
 	auto &table_metadata = updated_table.table_metadata;
 	auto &schema = table_metadata.GetLatestSchema();
 	auto &updated_table_entry = *updated_table.schema_versions[schema.schema_id];
