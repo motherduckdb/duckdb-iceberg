@@ -57,6 +57,9 @@ struct IcebergAttachOptions {
 	// load the authoritative table metadata from the LoadTableResult's 'metadata-location' instead of
 	// the embedded response metadata, see duckdb-iceberg#1403
 	bool use_metadata_location = false;
+	// scope the credentials the catalog vends, and the storage credentials copied for it, to this catalog, so only
+	// its tables' file operations use them; never accepted from a remote catalog
+	bool scope_credentials_to_catalog = false;
 	IcebergTableResolution table_resolution = IcebergTableResolution::LAZY;
 	IcebergDefaultSchemaPolicy default_schema_policy = IcebergDefaultSchemaPolicy::THROW;
 	IcebergIdentifierCase identifier_case = IcebergIdentifierCase::PRESERVE_CASE;

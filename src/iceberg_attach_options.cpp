@@ -52,6 +52,7 @@ static const IcebergOption OPTIONS[] = {
     // Local bootstrap controls are never accepted from a remote catalog.
     {"endpoint_type", "endpoint_type", false, false},
     {"secret", "secret", true, false},
+    {"scope_credentials_to_catalog", "scope_credentials_to_catalog", false, false},
 };
 
 static const case_insensitive_map_t<const IcebergOption *> &OptionNames() {

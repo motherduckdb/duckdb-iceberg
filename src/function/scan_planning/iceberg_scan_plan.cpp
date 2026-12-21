@@ -2,6 +2,7 @@
 
 #include "catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
+#include "catalog/rest/iceberg_catalog.hpp"
 #include "common/iceberg_utils.hpp"
 #include "core/metadata/partition/iceberg_partition_constants.hpp"
 #include "duckdb/common/types/vector.hpp"
@@ -117,6 +118,12 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 			// a scan task names its files by path, so iceberg_scan_tasks would open them with the secret matched to it
 			throw InvalidInputException("iceberg_scan_plan is not supported for table '%s', whose files are read with "
 			                            "file credentials; query the table directly",
+			                            input_string);
+		}
+		if (table_entry->table_info.catalog.attach_options.scope_credentials_to_catalog) {
+			// the scan tasks name files by path, which credentials scoped to the catalog do not open
+			throw InvalidInputException("iceberg_scan_plan is not supported for table '%s', whose catalog scopes its "
+			                            "credentials to itself; query the table directly",
 			                            input_string);
 		}
 		auto snapshot = metadata.GetSnapshot(*options.snapshot_lookup);

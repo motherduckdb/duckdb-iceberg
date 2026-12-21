@@ -407,6 +407,14 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 		DUCKDB_LOG_DEBUG(context, "Iceberg table '%s': no usable vended credentials or config options available",
 		                 log_table_name);
 	}
+	if (catalog.attach_options.scope_credentials_to_catalog) {
+		for (auto &info : result.storage_credentials) {
+			info.catalog = catalog.GetName();
+		}
+		if (result.config) {
+			result.config->catalog = catalog.GetName();
+		}
+	}
 
 	return result;
 }

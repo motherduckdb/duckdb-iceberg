@@ -243,6 +243,8 @@ static void ParseAttachOptions(IcebergAttachOptions &attach_options, optional<Id
 			attach_options.support_nested_namespaces = argument.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		} else if (lower_name == "purge_requested") {
 			attach_options.purge_requested = argument.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
+		} else if (lower_name == "scope_credentials_to_catalog") {
+			attach_options.scope_credentials_to_catalog = argument.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		} else if (lower_name == "default_table_location_from_namespace") {
 			attach_options.default_table_location_from_namespace =
 			    argument.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();

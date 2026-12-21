@@ -69,6 +69,9 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 static unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 	auto secret = make_uniq<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
 	secret->redact_keys = {"secret", "session_token", "bearer_token", "http_proxy_password"};
+	if (!input.catalog.empty()) {
+		secret->SetCatalog(input.catalog);
+	}
 
 	if (input.type == "r2") {
 		auto account_id_entry = input.options.find("account_id");
@@ -238,6 +241,7 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	auto result = std::move(*match);
 	result.name = input.name;
 	result.scope = input.scope;
+	result.catalog = input.catalog;
 	result.type = input.type;
 	result.provider = input.provider;
 	result.on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
