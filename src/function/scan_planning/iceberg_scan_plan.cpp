@@ -10,6 +10,7 @@
 #include "function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "function/scan_planning/iceberg_row_filter.hpp"
 #include "catalog/rest/iceberg_file_credentials.hpp"
+#include "catalog/rest/iceberg_catalog.hpp"
 
 namespace duckdb {
 
@@ -124,7 +125,8 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 		auto &fs = FileSystem::GetFileSystem(context);
 		scan_info = make_shared_ptr<IcebergScanInfo>(
 		    metadata.GetMetadataPath(fs), table_entry->table_info.GetMetadataOwner(), snapshot, schema,
-		    IcebergFileSecret("", std::to_string(table_entry->catalog.GetOid())));
+		    IcebergFileSecret("", std::to_string(table_entry->catalog.GetOid()),
+		                      table_entry->table_info.catalog.SecretCatalog()));
 		if (options.snapshot_lookup->IsLatest() && table_entry->table_info.transaction_data) {
 			scan_info->transaction_data = table_entry->table_info.transaction_data.get();
 		}

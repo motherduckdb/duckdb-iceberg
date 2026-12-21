@@ -258,7 +258,7 @@ OAuth2Authorization::FromAttachOptions(AttachedDatabase &db, ClientContext &cont
 
 	if (create_secret_options.empty()) {
 		//! Look up an ICEBERG secret
-		iceberg_secret = IcebergCatalog::GetIcebergSecret(context, secret);
+		iceberg_secret = IcebergCatalog::GetIcebergSecret(context, secret, input.secret_catalog);
 		if (!iceberg_secret) {
 			if (!secret.empty()) {
 				throw InvalidConfigurationException("No ICEBERG secret by the name of '%s' could be found", secret);

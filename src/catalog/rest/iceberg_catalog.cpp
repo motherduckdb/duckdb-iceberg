@@ -197,7 +197,7 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 			if (entry) {
 				return entry;
 			}
-			auto new_schema = make_shared_ptr<IcebergSchemaEntry>(*this, info);
+			auto new_schema = CreateSchemaEntry(info);
 			schemas.AddEntry(schema_name, new_schema);
 			iceberg_transaction.schemas[schema_name] = new_schema;
 			return new_schema.get();
@@ -206,7 +206,7 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 	}
 
 	// Schema does not exist - stage it locally and defer the server creation and catalog publication to commit
-	auto new_schema = make_shared_ptr<IcebergSchemaEntry>(*this, info);
+	auto new_schema = CreateSchemaEntry(info);
 	auto result = new_schema.get();
 	iceberg_transaction.created_schemas.Add(schema_name, std::move(new_schema), info.on_conflict);
 	iceberg_transaction.MarkCatalogChanged();
@@ -290,13 +290,23 @@ IRCEndpointBuilder IcebergCatalog::GetBaseUrl() const {
 	return url_builder;
 }
 
+shared_ptr<IcebergSchemaEntry> IcebergCatalog::CreateSchemaEntry(CreateSchemaInfo &info) {
+	return make_shared_ptr<IcebergSchemaEntry>(*this, info);
+}
+
 unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &context, const string &secret_name) {
+	return GetStorageSecret(context, secret_name, string());
+}
+
+unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &context, const string &secret_name,
+                                                         const string &secret_catalog) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 
 	vector<string> accepted_secret_types {"s3", "aws"};
 
 	if (!secret_name.empty()) {
-		auto secret_entry = context.db->GetSecretManager().GetSecretByName(transaction, secret_name);
+		auto secret_entry =
+		    context.db->GetSecretManager().GetSecretByName(transaction, secret_name, "", Identifier(secret_catalog));
 		if (secret_entry) {
 			auto secret_type = secret_entry->secret->GetType();
 			auto matching_secret = std::find(accepted_secret_types.begin(), accepted_secret_types.end(), secret_type);
@@ -310,6 +320,10 @@ unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &context,
 		}
 		throw InvalidConfigurationException(
 		    "No secret by the name of '%s' could be found, consider changing the 'secret'", secret_name);
+	}
+	if (!secret_catalog.empty()) {
+		throw InvalidConfigurationException(
+		    "Iceberg catalog '%s' reads its storage with its 'secret' only, and has none", secret_catalog);
 	}
 
 	// Check explicit defaults of both types before considering automatic fallback credentials.
@@ -352,9 +366,17 @@ IcebergSchemaSet &IcebergCatalog::GetSchemas() {
 }
 
 unique_ptr<SecretEntry> IcebergCatalog::GetIcebergSecret(ClientContext &context, const string &secret_name) {
+	return GetIcebergSecret(context, secret_name, string());
+}
+
+unique_ptr<SecretEntry> IcebergCatalog::GetIcebergSecret(ClientContext &context, const string &secret_name,
+                                                         const string &secret_catalog) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	unique_ptr<SecretEntry> secret_entry = nullptr;
 	if (secret_name.empty()) {
+		if (!secret_catalog.empty()) {
+			return nullptr;
+		}
 		//! Try to find any secret with type 'iceberg'
 		auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, "", "iceberg");
 		if (!secret_match.HasMatch()) {
@@ -362,17 +384,24 @@ unique_ptr<SecretEntry> IcebergCatalog::GetIcebergSecret(ClientContext &context,
 		}
 		secret_entry = std::move(secret_match.secret_entry);
 	} else {
-		secret_entry = context.db->GetSecretManager().GetSecretByName(transaction, secret_name);
+		secret_entry =
+		    context.db->GetSecretManager().GetSecretByName(transaction, secret_name, "", Identifier(secret_catalog));
 	}
 	return secret_entry;
 }
 
 unique_ptr<SecretEntry> IcebergCatalog::GetHTTPSecret(ClientContext &context, const string &secret_name) {
+	return GetHTTPSecret(context, secret_name, string());
+}
+
+unique_ptr<SecretEntry> IcebergCatalog::GetHTTPSecret(ClientContext &context, const string &secret_name,
+                                                      const string &secret_catalog) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	unique_ptr<SecretEntry> secret_entry = nullptr;
 
 	if (!secret_name.empty()) {
-		secret_entry = context.db->GetSecretManager().GetSecretByName(transaction, secret_name);
+		secret_entry =
+		    context.db->GetSecretManager().GetSecretByName(transaction, secret_name, "", Identifier(secret_catalog));
 		if (!secret_entry) {
 			throw InternalException("Secret '%s' not found", secret_name);
 		}
@@ -381,6 +410,10 @@ unique_ptr<SecretEntry> IcebergCatalog::GetHTTPSecret(ClientContext &context, co
 		if (has_proxy) {
 			return secret_entry;
 		}
+	}
+	if (!secret_catalog.empty()) {
+		// an HTTP secret found by path would be the reader's own, and could route this catalog's requests
+		return nullptr;
 	}
 	auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, "", "http");
 	if (!secret_match.HasMatch()) {

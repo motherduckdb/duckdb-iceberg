@@ -194,8 +194,10 @@ static unique_ptr<FunctionData> IcebergScanDeserialize(Deserializer &deserialize
 
 	EntryLookupInfo current_lookup(CatalogType::TABLE_ENTRY, qualified_name);
 	auto catalog_entry = Catalog::GetEntry(context, current_lookup, OnEntryNotFound::RETURN_NULL);
+	// an Iceberg catalog may show another kind of table-shaped entry under a table's name
 	if (!catalog_entry || catalog_entry->type != CatalogType::TABLE_ENTRY ||
-	    catalog_entry->ParentCatalog().GetCatalogType() != "iceberg") {
+	    catalog_entry->ParentCatalog().GetCatalogType() != "iceberg" ||
+	    !dynamic_cast<IcebergTableSchemaVersion *>(catalog_entry.get())) {
 		ThrowCannotCopyScan(qualified_name, "the table is no longer an Iceberg catalog table");
 	}
 	auto &table = catalog_entry->Cast<IcebergTableSchemaVersion>().table_info;

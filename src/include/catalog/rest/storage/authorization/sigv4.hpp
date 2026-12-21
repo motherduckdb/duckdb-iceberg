@@ -31,6 +31,8 @@ private:
 
 public:
 	string secret;
+	//! IcebergAttachOptions::secret_catalog of the catalog this signs for
+	string secret_catalog;
 	string region;
 	//! Optional: override the AWS service name used for SigV4 signing, useful for self-hosted REST catalog services
 	string sigv4_service;

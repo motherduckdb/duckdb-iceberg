@@ -302,7 +302,8 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(ClientContext &contex
 			return IcebergResolvedMetadata(
 			    metadata.GetLocation(), iceberg_table.table_info.GetMetadataOwner(),
 			    IcebergFileSecret(IcebergFileCredentialsCallback::Get(context, iceberg_table.table_info),
-			                      std::to_string(iceberg_table.table_info.catalog.GetOid())));
+			                      std::to_string(iceberg_table.table_info.catalog.GetOid()),
+			                      iceberg_table.table_info.catalog.SecretCatalog()));
 		}
 	}
 

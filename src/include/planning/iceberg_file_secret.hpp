@@ -8,14 +8,21 @@ namespace duckdb {
 //! The secret selected for one read, independent of immutable metadata and its cache lifetime.
 struct IcebergFileSecret {
 	IcebergFileSecret() = default;
-	explicit IcebergFileSecret(string name, string cache_scope = "")
-	    : cache_scope(std::move(cache_scope)), value(name.empty() ? Value() : Value(std::move(name))) {
+	explicit IcebergFileSecret(string name, string cache_scope = "", string catalog = "")
+	    : cache_scope(std::move(cache_scope)), catalog(std::move(catalog)),
+	      value(name.empty() ? Value() : Value(std::move(name))) {
 	}
 
 	//! Non-secret attachment identity. Never includes credentials or their transaction-local names.
 	string cache_scope;
+	//! The catalog each read presents (OpenFileInfo::catalog), so the secrets scoped to it apply: the
+	//! IcebergAttachOptions::secret_catalog of the table's catalog, empty when its secrets are global
+	string catalog;
 
 	void Apply(OpenFileInfo &file) const {
+		if (!catalog.empty()) {
+			file.catalog = Identifier(catalog);
+		}
 		if (value.IsNull()) {
 			return;
 		}

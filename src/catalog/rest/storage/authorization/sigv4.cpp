@@ -34,6 +34,7 @@ SIGV4Authorization::SIGV4Authorization(AttachedDatabase &db, const string &secre
 unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedDatabase &db,
                                                                        IcebergAttachOptions &input) {
 	auto result = make_uniq<SIGV4Authorization>(db);
+	result->secret_catalog = input.secret_catalog;
 
 	unordered_map<string, Value> remaining_options;
 	for (auto &entry : input.options) {
@@ -93,7 +94,7 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 
 	MaybeRefreshSecret(context);
 
-	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret);
+	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret, secret_catalog);
 	auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 	aws_input.key_id = kv_secret.secret_map["key_id"].GetValue<string>();
 	aws_input.secret = kv_secret.secret_map["secret"].GetValue<string>();
@@ -119,6 +120,11 @@ bool ForceExpiry(ClientContext &context) {
 } // namespace
 
 void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
+	if (!secret_catalog.empty()) {
+		// A scoped secret is its owner's, kept current by whoever registered it: refreshing it here would run the
+		// credential chain of this process and store the result unscoped.
+		return;
+	}
 	if (!refresh_mutex.try_lock()) {
 		// Another thread is already refreshing, proceed with the current credentials
 		return;

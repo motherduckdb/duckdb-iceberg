@@ -65,6 +65,11 @@ struct IcebergAttachOptions {
 	unordered_map<string, Value> options;
 	// max staleness for cached table metadata in minutes (optional - if not set, always request fresh metadata)
 	optional_idx max_table_staleness_micros;
+	//! Set by an embedder through IcebergCatalogFactory, never by an ATTACH option. Non-empty, it is the catalog
+	//! this catalog's secrets are scoped to (BaseSecret::catalog): the named secret resolves by name for it alone,
+	//! no fallback secret is looked up, vended credentials are registered for it alone, and every file read of
+	//! its tables presents it.
+	string secret_catalog;
 };
 
 unordered_map<string, Value> NormalizeIcebergAttachOptions(const unordered_map<string, Value> &options);
@@ -76,10 +81,27 @@ void MergeIcebergOptions(unordered_map<string, Value> &target, const unordered_m
 bool IsIcebergAuthorizationOption(const string &name);
 void FilterIcebergAuthorizationOptions(unordered_map<string, Value> &options, IcebergAuthorizationType type);
 
+class IcebergCatalog;
+class IcebergAuthorization;
+
+//! Lets an embedder attach an Iceberg catalog of its own class, and scope its secrets to a catalog
+struct IcebergCatalogFactory {
+	//! See IcebergAttachOptions::secret_catalog
+	string secret_catalog;
+	//! Builds the catalog in place of IcebergCatalog's constructor; unset, an IcebergCatalog is built
+	std::function<unique_ptr<IcebergCatalog>(
+	    AttachedDatabase &db, AccessMode access_mode, unique_ptr<IcebergAuthorization> auth_handler,
+	    IcebergAttachOptions &attach_options, const optional<Identifier> &default_schema)>
+	    create;
+};
+
 struct IcebergAttach {
 	static unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
 	                                  AttachedDatabase &db, const string &name, AttachInfo &info,
 	                                  AttachOptions &options);
+	static unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+	                                  AttachedDatabase &db, const string &name, AttachInfo &info,
+	                                  AttachOptions &options, const IcebergCatalogFactory &factory);
 };
 
 } // namespace duckdb

@@ -166,7 +166,7 @@ static void GlueAttach(ClientContext &context, IcebergAttachOptions &input) {
 	// look up any s3 secret
 
 	// if there is no secret, an error will be thrown
-	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret);
+	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret, input.secret_catalog);
 	auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 	auto region = kv_secret.TryGetValue("region");
 
@@ -388,9 +388,16 @@ static bool AuthorizationChanged(const unordered_map<string, Value> &before,
 unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
                                           AttachedDatabase &db, const string &name, AttachInfo &info,
                                           AttachOptions &options) {
+	return Attach(storage_info, context, db, name, info, options, IcebergCatalogFactory());
+}
+
+unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+                                          AttachedDatabase &db, const string &name, AttachInfo &info,
+                                          AttachOptions &options, const IcebergCatalogFactory &factory) {
 	IcebergAttachOptions attach_options;
 	attach_options.warehouse = info.path;
 	attach_options.name = name;
+	attach_options.secret_catalog = factory.secret_catalog;
 	optional<Identifier> default_schema;
 	auto client_options = NormalizeIcebergAttachOptions(info.options);
 	// An empty ATTACH path leaves warehouse selection to the server.
@@ -480,8 +487,10 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 	auto auth_handler = CreateAuthorization(db, context, attach_options, &client_options);
 	// The bootstrap URI may have come from a secret or an endpoint preset.
 	client_options["uri"] = attach_options.catalog_uri;
-	auto catalog =
-	    make_uniq<IcebergCatalog>(db, options.access_mode, std::move(auth_handler), attach_options, default_schema);
+	auto catalog = factory.create ? factory.create(db, options.access_mode, std::move(auth_handler), attach_options,
+	                                               default_schema)
+	                              : make_uniq<IcebergCatalog>(db, options.access_mode, std::move(auth_handler),
+	                                                          attach_options, default_schema);
 	catalog->SetAttachOptions(options.options);
 
 	// /config is requested exactly once, using the bootstrap URI/warehouse/auth.
