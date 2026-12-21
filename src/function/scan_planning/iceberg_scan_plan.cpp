@@ -120,7 +120,9 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 			                            "file credentials; query the table directly",
 			                            input_string);
 		}
-		if (table_entry->table_info.catalog.attach_options.scope_credentials_to_catalog) {
+		auto &attach_options = table_entry->table_info.catalog.attach_options;
+		if (attach_options.scope_credentials_to_catalog &&
+		    attach_options.access_mode == IRCAccessDelegationMode::VENDED_CREDENTIALS) {
 			// the scan tasks name files by path, which credentials scoped to the catalog do not open
 			throw InvalidInputException("iceberg_scan_plan is not supported for table '%s', whose catalog scopes its "
 			                            "credentials to itself; query the table directly",
