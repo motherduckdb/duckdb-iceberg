@@ -129,6 +129,21 @@ public:
 	static unique_ptr<SecretEntry> GetStorageSecret(ClientContext &context, const string &secret_name);
 	static unique_ptr<SecretEntry> GetIcebergSecret(ClientContext &context, const string &secret_name);
 	static unique_ptr<SecretEntry> GetHTTPSecret(ClientContext &context, const string &secret_name);
+	//! As above for a catalog whose secrets are scoped to `secret_catalog` (IcebergAttachOptions::secret_catalog).
+	//! Non-empty, the named secret resolves only if scoped to that catalog, and no other secret is looked up:
+	//! neither a default nor one matched by type, which would be the reader's own and not the catalog's.
+	static unique_ptr<SecretEntry> GetStorageSecret(ClientContext &context, const string &secret_name,
+	                                                const string &secret_catalog);
+	static unique_ptr<SecretEntry> GetIcebergSecret(ClientContext &context, const string &secret_name,
+	                                                const string &secret_catalog);
+	static unique_ptr<SecretEntry> GetHTTPSecret(ClientContext &context, const string &secret_name,
+	                                             const string &secret_catalog);
+	//! The catalog this catalog's secrets are scoped to, empty when they are global
+	const string &SecretCatalog() const {
+		return attach_options.secret_catalog;
+	}
+	//! Builds the entry of one of this catalog's schemas; a subclass builds its own kind
+	virtual shared_ptr<IcebergSchemaEntry> CreateSchemaEntry(CreateSchemaInfo &info);
 	void ParsePrefix();
 	void Configure(ClientContext &context, const rest_api_objects::CatalogConfig &config,
 	               IcebergEndpointType endpoint_type);

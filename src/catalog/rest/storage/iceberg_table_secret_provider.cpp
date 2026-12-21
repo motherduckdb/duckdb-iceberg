@@ -116,12 +116,14 @@ static bool SecretHasHTTPProxy(const SecretEntry &entry) {
 	return !http_kv_secret.TryGetValue("http_proxy").IsNull();
 }
 
-static unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &context, const string &secret_name) {
+static unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &context, const string &secret_name,
+                                                       const string &secret_catalog) {
 	if (secret_name.empty()) {
 		return nullptr;
 	}
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
-	auto secret_entry = context.db->GetSecretManager().GetSecretByName(transaction, secret_name);
+	auto secret_entry =
+	    context.db->GetSecretManager().GetSecretByName(transaction, secret_name, "", Identifier(secret_catalog));
 	if (!secret_entry) {
 		throw InternalException("Secret '%s' not found", secret_name);
 	}
@@ -132,6 +134,10 @@ static unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &context, c
 }
 
 static unique_ptr<SecretEntry> LookupHTTPSecretForCatalog(ClientContext &context, IcebergCatalog &catalog) {
+	if (!catalog.SecretCatalog().empty()) {
+		// an HTTP secret found by path would be the reader's own, and could route this catalog's requests
+		return nullptr;
+	}
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	auto catalog_url = catalog.GetBaseUrl().GetURLEncoded();
 	auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, catalog_url, "http");
@@ -146,7 +152,7 @@ unique_ptr<SecretEntry> IcebergTableSecretProvider::GetHTTPSecretForCatalog(Clie
 	switch (catalog.auth_handler->type) {
 	case IcebergAuthorizationType::SIGV4: {
 		auto &sigv4 = catalog.auth_handler->Cast<SIGV4Authorization>();
-		auto named_secret = GetNamedHTTPProxySecret(context, sigv4.secret);
+		auto named_secret = GetNamedHTTPProxySecret(context, sigv4.secret, catalog.SecretCatalog());
 		if (named_secret) {
 			return named_secret;
 		}
@@ -166,6 +172,10 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	auto table_name = Identifier(GetRequiredRefreshOption(input, "table"));
 
 	auto &catalog = Catalog::GetCatalog(context, Identifier(catalog_name));
+	if (catalog.GetCatalogType() != "iceberg") {
+		throw InvalidInputException("Catalog %s in Iceberg vended credential refresh_info is not an Iceberg catalog",
+		                            catalog_name);
+	}
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	CatalogTransaction catalog_transaction(catalog, context);
 
@@ -174,7 +184,8 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	auto &iceberg_schema = schema_entry->Cast<IcebergSchemaEntry>();
 	EntryLookupInfo lookup(CatalogType::TABLE_ENTRY, QualifiedName(catalog_name, schema_name, table_name));
 	auto table_entry_p = iceberg_schema.LookupEntry(catalog_transaction, lookup);
-	if (!table_entry_p) {
+	// a catalog may show another kind of entry under a table's name
+	if (!table_entry_p || !dynamic_cast<IcebergTableSchemaVersion *>(table_entry_p.get())) {
 		throw CatalogException("Table by name %s could not be located in secret refresh", table_name);
 	}
 	auto &table_entry = table_entry_p->Cast<IcebergTableSchemaVersion>();

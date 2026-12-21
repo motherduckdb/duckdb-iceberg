@@ -86,7 +86,7 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 		    QualifiedName(info.GetQualifiedName().Catalog(), Identifier(name), info.GetQualifiedName().Name()));
 		info.internal = false;
 		// assume schema exists to avoid extra roundtrip
-		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);
+		auto schema_entry = catalog.Cast<IcebergCatalog>().CreateSchemaEntry(info);
 		auto inserted_entry = CreateEntryInternal(std::move(schema_entry));
 		iceberg_transaction.schemas.emplace(name, inserted_entry);
 		return inserted_entry.get();
@@ -175,7 +175,7 @@ void IcebergSchemaSet::ApplyListResult(IcebergListSchemasResult schemas) {
 		info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(), Identifier(GetSchemaName(schema.items)),
 		                                    info.GetQualifiedName().Name()));
 		info.internal = false;
-		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);
+		auto schema_entry = catalog.Cast<IcebergCatalog>().CreateSchemaEntry(info);
 		schema_entry->namespace_items = std::move(schema.items);
 		CreateEntryInternal(std::move(schema_entry));
 	}

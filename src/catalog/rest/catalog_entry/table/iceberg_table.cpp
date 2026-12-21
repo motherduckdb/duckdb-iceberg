@@ -235,8 +235,13 @@ static void ParseConfigOptions(const case_insensitive_map_t<string> &config, cas
 
 //! A vended secret is scoped to the table, so DuckDB uses it for the table's files instead of the user's own S3 secret.
 //! Copy the KMS key from the user's secret for this location, unless the vended options already set one.
-static void AddUserKMSKeyId(ClientContext &context, const string &location, case_insensitive_map_t<Value> &options) {
+static void AddUserKMSKeyId(ClientContext &context, const IcebergCatalog &catalog, const string &location,
+                            case_insensitive_map_t<Value> &options) {
 	if (options.find("kms_key_id") != options.end()) {
+		return;
+	}
+	if (!catalog.SecretCatalog().empty()) {
+		// the secret for this location would be the reader's own, not the catalog's
 		return;
 	}
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
@@ -282,7 +287,8 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 	case_insensitive_map_t<Value> user_defaults;
 	if (catalog.auth_handler->type == IcebergAuthorizationType::SIGV4) {
 		auto &sigv4_auth = catalog.auth_handler->Cast<SIGV4Authorization>();
-		auto catalog_credentials = IcebergCatalog::GetStorageSecret(context, sigv4_auth.secret);
+		auto catalog_credentials =
+		    IcebergCatalog::GetStorageSecret(context, sigv4_auth.secret, catalog.SecretCatalog());
 		// start with the credentials needed for the catalog and overwrite information contained
 		// in the vended credentials. We do it this way to maintain the region info from the catalog credentials
 		if (catalog_credentials) {
@@ -384,7 +390,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 
 		ParseConfigOptions(credential.config, create_secret_input.options, context, storage_type);
 		if (storage_type == "s3") {
-			AddUserKMSKeyId(context, table_location, create_secret_input.options);
+			AddUserKMSKeyId(context, catalog, table_location, create_secret_input.options);
 		}
 		//! TODO: apply the 'overrides' retrieved from the /v1/config endpoint
 		DUCKDB_LOG_DEBUG(context,
@@ -410,7 +416,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 		//! TODO: apply the 'overrides' retrieved from the /v1/config endpoint
 		config.options = config_options;
 		if (storage_type == "s3") {
-			AddUserKMSKeyId(context, table_location, config.options);
+			AddUserKMSKeyId(context, catalog, table_location, config.options);
 		}
 		config.name = Identifier(secret_base_name);
 		config.type = Identifier(storage_type);
@@ -428,12 +434,15 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 	// without a credential of the catalog's would take their reads from them
 	if (catalog.attach_options.scope_credentials_to_catalog &&
 	    catalog.attach_options.access_mode == IRCAccessDelegationMode::VENDED_CREDENTIALS) {
+		// with secrets of its own, a credential copied from them (SigV4) is the catalog's and not the user's
+		const case_insensitive_map_t<Value> no_defaults;
+		auto &defaults = catalog.SecretCatalog().empty() ? user_defaults : no_defaults;
 		for (auto &info : result.storage_credentials) {
-			if (HoldsVendedCredential(info.options, user_defaults)) {
+			if (HoldsVendedCredential(info.options, defaults)) {
 				info.catalog = catalog.GetName();
 			}
 		}
-		if (result.config && HoldsVendedCredential(result.config->options, user_defaults)) {
+		if (result.config && HoldsVendedCredential(result.config->options, defaults)) {
 			result.config->catalog = catalog.GetName();
 		}
 	}
@@ -844,7 +853,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 
 	if (StringUtil::StartsWith(catalog.base_uri, "glue")) {
 		auto &sigv4 = catalog.auth_handler->Cast<SIGV4Authorization>();
-		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret);
+		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret, catalog.SecretCatalog());
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 
 		//! Override the endpoint if 'glue' is the host of the catalog
@@ -853,7 +862,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 		info.options["endpoint"] = endpoint;
 	} else if (StringUtil::StartsWith(catalog.base_uri, "s3tables")) {
 		auto &sigv4 = catalog.auth_handler->Cast<SIGV4Authorization>();
-		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret);
+		auto secret_entry = IcebergCatalog::GetStorageSecret(context, sigv4.secret, catalog.SecretCatalog());
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 
 		//! Override all the options if 's3tables' is the host of the catalog
