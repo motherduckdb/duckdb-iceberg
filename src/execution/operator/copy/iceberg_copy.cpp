@@ -72,7 +72,8 @@ PhysicalOperator &IcebergLogicalCopy::CreatePlan(ClientContext &context, Physica
 	CheckNoExistingTable(fs, copy_bind_data);
 
 	// Create IcebergCopyInput with the metadata from bind data
-	IcebergCopyInput copy_input(context, *copy_bind_data.table_metadata, *copy_bind_data.table_schema);
+	// COPY TO a path writes a table of no catalog
+	IcebergCopyInput copy_input(context, *copy_bind_data.table_metadata, *copy_bind_data.table_schema, Identifier());
 
 	if (!fs.IsRemoteFile(copy_input.data_path)) {
 		// create data path if it does not yet exist
@@ -149,7 +150,8 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 	if (!written_files.empty()) {
 		const auto sequence_number = table_metadata.last_sequence_number + 1;
 		IcebergSnapshotWriter writer(context, table_metadata, table_metadata.GetCurrentSchemaId(),
-		                             IcebergSnapshotOperationType::APPEND, sequence_number, row_ids, files_written);
+		                             IcebergSnapshotOperationType::APPEND, sequence_number, row_ids, files_written,
+		                             Identifier());
 		writer.WriteManifest(IcebergPendingManifest(
 		    IcebergManifestMetadata::FromTableMetadata(table_metadata, IcebergManifestContentType::DATA),
 		    std::move(written_files)));

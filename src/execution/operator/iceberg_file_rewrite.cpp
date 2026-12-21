@@ -1,6 +1,7 @@
 #include "execution/operator/iceberg_file_rewrite.hpp"
 
 #include "duckdb/logging/logger.hpp"
+#include "duckdb/main/catalog_file_opener.hpp"
 #include "duckdb/parallel/meta_pipeline.hpp"
 #include "duckdb/parallel/pipeline.hpp"
 
@@ -22,7 +23,7 @@ IcebergFileRewriteGlobalState::~IcebergFileRewriteGlobalState() {
 	if (staged || !cleanup_enabled || produced_paths.empty()) {
 		return;
 	}
-	auto &fs = FileSystem::GetFileSystem(context);
+	CatalogFileSystem fs(context, table_info.catalog.GetName());
 	for (auto &path : produced_paths) {
 		try {
 			fs.TryRemoveFile(path);
@@ -38,10 +39,10 @@ IcebergFileRewrite::IcebergFileRewrite(PhysicalPlan &physical_plan, vector<Logic
       write_operation(write_operation) {
 }
 
-void IcebergFileRewrite::PlanCopy(ClientContext &context, PhysicalPlanGenerator &planner,
+void IcebergFileRewrite::PlanCopy(ClientContext &context, PhysicalPlanGenerator &planner, const Identifier &catalog,
                                   const IcebergTableMetadata &metadata, PhysicalOperator &rows,
                                   optional_idx target_file_size) {
-	IcebergCopyInput copy_input(context, metadata, metadata.GetLatestSchema());
+	IcebergCopyInput copy_input(context, metadata, metadata.GetLatestSchema(), catalog);
 	auto &copy = IcebergInsert::PlanCopyForInsert(context, planner, copy_input, &rows);
 	if (target_file_size.IsValid()) {
 		copy.file_size_bytes = target_file_size;

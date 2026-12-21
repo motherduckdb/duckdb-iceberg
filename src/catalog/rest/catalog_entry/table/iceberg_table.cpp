@@ -713,6 +713,18 @@ static void AddHTTPSecretsToOptions(SecretEntry &http_secret_entry, case_insensi
 	                            : http_kv_secret.TryGetValue("verify_ssl").DefaultCastAs(LogicalType::BOOLEAN);
 }
 
+IcebergFileSecret IcebergFileSecret::ForTable(ClientContext &context, const IcebergTable &table) {
+	return IcebergFileSecret(IcebergFileCredentialsCallback::Get(context, table),
+	                         std::to_string(table.catalog.GetOid()), table.catalog.GetName());
+}
+
+OpenFileInfo IcebergFileCredentialsCallback::GetFileInfo(ClientContext &context, const IcebergTable &table,
+                                                         string path) {
+	OpenFileInfo file(std::move(path));
+	IcebergFileSecret::ForTable(context, table).Apply(file);
+	return file;
+}
+
 void IcebergTable::LoadCredentials(ClientContext &context) const {
 	VerifyReadEncryptionSupported();
 	if (catalog.attach_options.access_mode != IRCAccessDelegationMode::VENDED_CREDENTIALS) {

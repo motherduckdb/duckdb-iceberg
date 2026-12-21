@@ -1,4 +1,5 @@
 #include "execution/operator/iceberg_copy_on_write_delete.hpp"
+#include "catalog/rest/iceberg_catalog.hpp"
 
 #include "duckdb/common/multi_file/multi_file_reader.hpp"
 #include "duckdb/common/numeric_utils.hpp"
@@ -195,7 +196,7 @@ PhysicalOperator &IcebergCopyOnWriteDeleteFilter::PlanDelete(ClientContext &cont
 
 	//! Use the same replacement-file writer and snapshot staging as maintenance rewrites.
 	auto &rewrite = planner.Make<CopyOnWriteDeleteRewrite>(table.table_info, filter).Cast<CopyOnWriteDeleteRewrite>();
-	rewrite.PlanCopy(context, planner, metadata, filter);
+	rewrite.PlanCopy(context, planner, table.table_info.catalog.GetName(), metadata, filter);
 	return rewrite;
 }
 

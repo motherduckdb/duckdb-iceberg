@@ -33,6 +33,7 @@ void IcebergCopyToFile::ApplyCopyOptions(IcebergCopyOptions &copy_options) {
 	batch_size = copy_options.batch_size;
 	batch_size_bytes = copy_options.batch_size_bytes;
 	return_type = copy_options.return_type;
+	catalog = std::move(copy_options.catalog);
 
 	partition_output = copy_options.partition_output;
 	write_partition_columns = copy_options.write_partition_columns;
@@ -86,7 +87,7 @@ void IcebergCopyToFile::EnsureTableCreated(ClientContext &context) const {
 	auto &table_schema = table_metadata.GetLatestSchema();
 
 	// Replace the plan-time options, which were derived from placeholder metadata without a location.
-	IcebergCopyInput copy_input(context, table_metadata, table_schema);
+	IcebergCopyInput copy_input(context, table_metadata, table_schema, catalog.GetName());
 	auto copy_options = IcebergInsert::GetCopyOptions(context, copy_input);
 	op.ApplyCopyOptions(copy_options);
 

@@ -11,6 +11,7 @@
 #include "duckdb/storage/table/update_state.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
 #include "duckdb/main/client_data.hpp"
+#include "duckdb/main/catalog_file_opener.hpp"
 #include "duckdb/main/query_result.hpp"
 #include "duckdb/common/json_document.hpp"
 
@@ -443,7 +444,7 @@ void IcebergTransaction::CleanupMetadataFiles(ClientContext &context, const vect
 	if (!catalog.attach_options.remove_files_on_delete || paths.empty()) {
 		return;
 	}
-	auto &fs = FileSystem::GetFileSystem(context);
+	CatalogFileSystem fs(context, catalog.GetName());
 	unordered_set<string> seen;
 	vector<string> unique_paths;
 	unique_paths.reserve(paths.size());
@@ -927,7 +928,7 @@ void IcebergTransaction::CleanupFiles() {
 	}
 	ScopedTransaction temp_con(db);
 	auto &temp_context = temp_con.GetContext();
-	auto &fs = FileSystem::GetFileSystem(temp_context);
+	CatalogFileSystem fs(temp_context, catalog.GetName());
 
 	if (auto alter_update = GetAlterUpdate()) {
 		for (auto &up_table : alter_update->updated_tables) {

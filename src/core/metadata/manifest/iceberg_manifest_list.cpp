@@ -777,7 +777,7 @@ static Value FieldSummaryFieldIds() {
 }
 
 void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManifestList &manifest_list,
-                 CopyFunction &copy, DatabaseInstance &db, ClientContext &context) {
+                 CopyFunction &copy, DatabaseInstance &db, ClientContext &context, const Identifier &catalog) {
 	auto &allocator = db.GetBufferManager().GetBufferAllocator();
 
 	//! Create the types for the DataChunk
@@ -865,6 +865,7 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 
 	CopyFunctionBindInput input(copy_info, copy.function_info);
 	input.file_extension = "avro";
+	input.catalog = catalog;
 
 	ThreadContext thread_context(context);
 	ExecutionContext execution_context(context, thread_context, nullptr);

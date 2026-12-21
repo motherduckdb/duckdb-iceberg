@@ -299,10 +299,8 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(ClientContext &contex
 			auto &iceberg_table = catalog_entry->Cast<IcebergTableSchemaVersion>();
 			iceberg_table.PrepareIcebergScanFromEntry(context);
 			auto &metadata = iceberg_table.table_info.GetMetadata();
-			return IcebergResolvedMetadata(
-			    metadata.GetLocation(), iceberg_table.table_info.GetMetadataOwner(),
-			    IcebergFileSecret(IcebergFileCredentialsCallback::Get(context, iceberg_table.table_info),
-			                      std::to_string(iceberg_table.table_info.catalog.GetOid())));
+			return IcebergResolvedMetadata(metadata.GetLocation(), iceberg_table.table_info.GetMetadataOwner(),
+			                               IcebergFileSecret::ForTable(context, iceberg_table.table_info));
 		}
 	}
 

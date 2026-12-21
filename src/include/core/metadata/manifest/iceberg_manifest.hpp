@@ -217,7 +217,7 @@ static constexpr const int32_t CONTENT_SIZE_IN_BYTES = 145;
 //! Serialize content without a resolved manifest sequence number. ADDED entries may inherit it later.
 idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManifestMetadata &manifest_metadata,
                   const vector<IcebergManifestEntry> &manifest_entries, const string &path, CopyFunction &copy_function,
-                  DatabaseInstance &db, ClientContext &context);
+                  DatabaseInstance &db, ClientContext &context, const Identifier &catalog);
 
 } // namespace manifest_file
 

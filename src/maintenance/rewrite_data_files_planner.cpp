@@ -588,8 +588,8 @@ RewritePlan PlanRewrite(ClientContext &context, RewriteDataFilesPlanInput input)
 	table_info.LoadCredentials(context);
 
 	IcebergOptions options;
-	auto manifest_list =
-	    IcebergManifestList::Load(table_metadata.GetLocation(), table_metadata, snapshot_info, context, options);
+	auto manifest_list = IcebergManifestList::Load(table_metadata.GetLocation(), table_metadata, snapshot_info, context,
+	                                               options, IcebergFileSecret::ForTable(context, table_info));
 
 	const auto &manifest_files = manifest_list->GetManifestFilesConst();
 	if (manifest_files.empty()) {

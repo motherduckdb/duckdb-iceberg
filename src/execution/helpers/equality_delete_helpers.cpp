@@ -1,4 +1,5 @@
 #include "execution/operator/iceberg_delete.hpp"
+#include "catalog/rest/iceberg_catalog.hpp"
 
 #include "duckdb/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "duckdb/planner/filter/expression_filter.hpp"
@@ -425,6 +426,7 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 
 	auto &copy_fun = IcebergUtils::GetCopyFunction(context, "parquet");
 	CopyFunctionBindInput bind_input(*info);
+	bind_input.catalog = table.table_info.catalog.GetName();
 
 	auto function_data =
 	    copy_fun.function.copy_to_bind(context, bind_input, StringsToIdentifiers(names_to_write), types_to_write);

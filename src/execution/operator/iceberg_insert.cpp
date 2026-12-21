@@ -80,8 +80,9 @@ IcebergCopyOptions::IcebergCopyOptions(unique_ptr<CopyInfo> info_p, CopyFunction
 }
 
 IcebergCopyInput::IcebergCopyInput(ClientContext &context, const IcebergTableMetadata &table_metadata,
-                                   const IcebergTableSchema &schema, unique_ptr<BoundCreateTableInfo> ctas_info_p)
-    : table_metadata(table_metadata), schema(schema), ctas_info(std::move(ctas_info_p)) {
+                                   const IcebergTableSchema &schema, Identifier catalog_p,
+                                   unique_ptr<BoundCreateTableInfo> ctas_info_p)
+    : table_metadata(table_metadata), schema(schema), catalog(std::move(catalog_p)), ctas_info(std::move(ctas_info_p)) {
 	if (!ctas_info) {
 		auto &fs = FileSystem::GetFileSystem(context);
 		data_path = table_metadata.GetDataPath(fs);
@@ -1043,6 +1044,7 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 
 	// Bind Copy Function
 	CopyFunctionBindInput bind_input(*info);
+	bind_input.catalog = copy_input.catalog;
 
 	// copy_to_bind receives only the columns that end up in the file. Computed partition values are
 	// stripped by PhysicalCopyToFile before writing, so including them would cause a type mismatch.
@@ -1064,6 +1066,7 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 	// Get Parquet Copy function
 	auto &copy_fun = IcebergUtils::GetCopyFunction(context, Identifier(file_format));
 	IcebergCopyOptions result(std::move(info), copy_fun.function);
+	result.catalog = copy_input.catalog;
 	GenerateSortOrderExpressions(context, copy_input, result);
 
 	result.filename_pattern.SetFilenamePattern("{uuidv7}");
@@ -1296,7 +1299,7 @@ PhysicalOperator &IcebergCatalog::PlanInsert(ClientContext &context, PhysicalPla
 	auto &updated_table_entry = *updated_table.schema_versions[schema.schema_id];
 
 	// Create Copy Info
-	IcebergCopyInput copy_input(context, table_metadata, schema);
+	IcebergCopyInput copy_input(context, table_metadata, schema, updated_table.catalog.GetName());
 	auto &insert = planner.Make<IcebergInsert>(op, updated_table_entry, op.column_index_map);
 	auto &physical_copy = IcebergInsert::PlanCopyForInsert(context, planner, copy_input, plan);
 	insert.children.push_back(physical_copy);
@@ -1379,7 +1382,7 @@ PhysicalOperator &IcebergCatalog::PlanCreateTableAs(ClientContext &context, Phys
 		throw NotImplementedException("Insert into Iceberg V%d tables", placeholder_metadata->iceberg_version);
 	}
 	auto &placeholder_schema = placeholder_metadata->GetLatestSchema();
-	IcebergCopyInput copy_input(context, *placeholder_metadata, placeholder_schema, std::move(op.info));
+	IcebergCopyInput copy_input(context, *placeholder_metadata, placeholder_schema, GetName(), std::move(op.info));
 	auto &physical_copy = IcebergInsert::PlanCopyForInsert(context, planner, copy_input, plan_p);
 
 	auto &insert = planner.Make<IcebergInsert>(op).Cast<IcebergInsert>();

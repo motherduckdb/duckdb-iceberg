@@ -26,16 +26,8 @@ public:
 	// TODO: writes to a table with credentials (INSERT, UPDATE, DELETE) read and write its files by path
 	virtual string GetFileSecret(ClientContext &context, const IcebergTable &table) = 0;
 
-	//! A metadata file naming the secret selected for this read.
-	static OpenFileInfo GetFileInfo(ClientContext &context, const IcebergTable &table, string path) {
-		OpenFileInfo file(std::move(path));
-		auto name = Get(context, table);
-		if (!name.empty()) {
-			file.extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
-			file.extended_info->options[ExtendedOpenFileInfo::SECRET_OPTION] = Value(std::move(name));
-		}
-		return file;
-	}
+	//! A metadata file naming the secret selected for this read, opened for the table's catalog.
+	static OpenFileInfo GetFileInfo(ClientContext &context, const IcebergTable &table, string path);
 
 	//! What the registered callback returns; "" when none is registered. Throws when more than one is.
 	static string Get(ClientContext &context, const IcebergTable &table) {

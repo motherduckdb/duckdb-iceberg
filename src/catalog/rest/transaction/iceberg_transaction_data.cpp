@@ -37,7 +37,8 @@ static void VerifyNoSnapshotExpiration(const vector<unique_ptr<IcebergTableUpdat
 
 static void LoadMissingManifestCounts(ClientContext &context, const IcebergTableMetadata &metadata,
                                       const IcebergSnapshotScanInfo &snapshot_info,
-                                      IcebergManifestListEntry &manifest_list_entry) {
+                                      IcebergManifestListEntry &manifest_list_entry,
+                                      const IcebergFileSecret &file_secret) {
 	auto &counts = manifest_list_entry.GetFile().counts;
 	if (counts && counts->Complete()) {
 		return;
@@ -48,7 +49,8 @@ static void LoadMissingManifestCounts(ClientContext &context, const IcebergTable
 
 	IcebergOptions options;
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto scan = AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", metadata, context);
+	auto scan = AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", metadata, context, nullptr, {},
+	                                   file_secret);
 	auto reader = make_uniq<manifest_file::ManifestReader>(*scan);
 	while (!reader->Finished()) {
 		reader->Read();
@@ -60,7 +62,8 @@ static void LoadMissingManifestCounts(ClientContext &context, const IcebergTable
 }
 
 static optional<int64_t> LoadExistingManifestList(ClientContext &context, const IcebergTableMetadata &metadata,
-                                                  vector<IcebergManifestListEntry> &existing_manifest_list) {
+                                                  vector<IcebergManifestListEntry> &existing_manifest_list,
+                                                  const IcebergFileSecret &file_secret) {
 	existing_manifest_list.clear();
 
 	auto current_snapshot = metadata.GetLatestSnapshot();
@@ -73,9 +76,9 @@ static optional<int64_t> LoadExistingManifestList(ClientContext &context, const 
 	snapshot_info.snapshot = current_snapshot;
 	snapshot_info.schema_id = metadata.GetCurrentSchemaId();
 
-	IcebergManifestList::LoadManifestFiles(snapshot_info, metadata, context, existing_manifest_list);
+	IcebergManifestList::LoadManifestFiles(snapshot_info, metadata, context, existing_manifest_list, file_secret);
 	for (auto &manifest_list_entry : existing_manifest_list) {
-		LoadMissingManifestCounts(context, metadata, snapshot_info, manifest_list_entry);
+		LoadMissingManifestCounts(context, metadata, snapshot_info, manifest_list_entry, file_secret);
 	}
 
 	if (metadata.iceberg_version < 3) {
@@ -235,7 +238,8 @@ void IcebergTransactionData::CacheExistingManifestList(lock_guard<mutex> &guard,
 	if (!alters.empty()) {
 		return;
 	}
-	base_snapshot_id = LoadExistingManifestList(context, metadata, existing_manifest_list);
+	base_snapshot_id = LoadExistingManifestList(context, metadata, existing_manifest_list,
+	                                            IcebergFileSecret::ForTable(context, table_info));
 	scan_sequence_number = IcebergSnapshot::NextSequenceNumber(metadata.last_sequence_number);
 }
 

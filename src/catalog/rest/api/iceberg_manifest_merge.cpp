@@ -187,7 +187,8 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 	snapshot_info.schema_id = schema_id;
 
 	auto manifest_scan =
-	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", table_metadata, commit_state.context);
+	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", table_metadata, commit_state.context,
+	                           nullptr, {}, IcebergFileSecret::ForTable(commit_state.context, commit_state.table_info));
 	auto reader = make_uniq<manifest_file::ManifestReader>(*manifest_scan);
 	while (!reader->Finished()) {
 		reader->Read();

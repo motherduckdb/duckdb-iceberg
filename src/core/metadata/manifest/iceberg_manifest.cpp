@@ -674,7 +674,7 @@ static void WriteEntrySequenceNumber(VectorWriter<int64_t> &writer, optional<seq
 
 idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManifestMetadata &entry_metadata,
                   const vector<IcebergManifestEntry> &manifest_entries, const string &path, CopyFunction &copy,
-                  DatabaseInstance &db, ClientContext &context) {
+                  DatabaseInstance &db, ClientContext &context, const Identifier &catalog) {
 	if (entry_metadata.format_version < 2) {
 		throw NotImplementedException("Writing Iceberg V%d manifests is not supported", entry_metadata.format_version);
 	}
@@ -865,6 +865,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 
 	CopyFunctionBindInput input(copy_info, copy.function_info);
 	input.file_extension = "avro";
+	input.catalog = catalog;
 
 	ThreadContext thread_context(context);
 	ExecutionContext execution_context(context, thread_context, nullptr);

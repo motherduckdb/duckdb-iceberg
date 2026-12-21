@@ -187,7 +187,8 @@ public:
 			last_schema = current_schema;
 
 			auto iceberg_manifest_list =
-			    IcebergManifestList::Load(metadata.location, metadata, snapshot_info, context, options);
+			    IcebergManifestList::Load(metadata.location, metadata, snapshot_info, context, options,
+			                              IcebergFileSecret::ForTable(context, table_info));
 
 			vector<DuckLakeDataFile> new_data_files;
 			vector<string> deleted_data_files;

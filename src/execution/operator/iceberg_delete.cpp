@@ -6,6 +6,7 @@
 #include "iceberg_logging.hpp"
 #include "duckdb/planner/expression/bound_reference_expression.hpp"
 #include "duckdb/logging/logger.hpp"
+#include "duckdb/main/catalog_file_opener.hpp"
 #include "duckdb/planner/filter/constant_filter.hpp"
 #include "duckdb/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "duckdb/execution/operator/scan/physical_table_scan.hpp"
@@ -227,6 +228,7 @@ IcebergDeleteFileInfo IcebergDelete::WritePositionalDeleteFile(ClientContext &co
 
 	auto &copy_fun = IcebergUtils::GetCopyFunction(context, "parquet");
 	CopyFunctionBindInput bind_input(*info);
+	bind_input.catalog = table.table_info.catalog.GetName();
 
 	auto function_data =
 	    copy_fun.function.copy_to_bind(context, bind_input, StringsToIdentifiers(names_to_write), types_to_write);
@@ -361,15 +363,15 @@ void FinishDeleteFiles(const IcebergDelete &op, ClientContext &context, IcebergD
 //! Each write task owns one size-bounded Puffin file.
 class IcebergDeletionVectorWriteTask : public ExecutorTask {
 public:
-	IcebergDeletionVectorWriteTask(Executor &executor, shared_ptr<Event> event,
+	IcebergDeletionVectorWriteTask(Executor &executor, shared_ptr<Event> event, Identifier catalog,
 	                               vector<reference<IcebergDeleteFileWrite>> inputs)
-	    : ExecutorTask(executor, std::move(event)), inputs(std::move(inputs)) {
+	    : ExecutorTask(executor, std::move(event)), catalog(std::move(catalog)), inputs(std::move(inputs)) {
 	}
 
 	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override {
 		auto &context = event->GetClientContext();
 		context.InterruptCheck();
-		auto &fs = FileSystem::GetFileSystem(context);
+		CatalogFileSystem fs(context, catalog);
 		IcebergPuffinWriter writer(fs, DeleteFilePath(fs, inputs[0].get().delete_file.data_file_path, "puffin"),
 		                           context);
 		for (auto &entry : inputs) {
@@ -396,6 +398,8 @@ public:
 	}
 
 private:
+	//! The catalog the Puffin file is written for
+	Identifier catalog;
 	vector<reference<IcebergDeleteFileWrite>> inputs;
 };
 
@@ -418,8 +422,8 @@ public:
 			auto metadata = DeletionVectorMetadata(write.delete_file);
 			auto size = next_layout.AddBlob(write.deletion_vector.size(), metadata);
 			if (!inputs.empty() && size > target_file_size) {
-				tasks.push_back(
-				    make_shared_ptr<IcebergDeletionVectorWriteTask>(executor, shared_from_this(), std::move(inputs)));
+				tasks.push_back(make_shared_ptr<IcebergDeletionVectorWriteTask>(
+				    executor, shared_from_this(), op.table.table_info.catalog.GetName(), std::move(inputs)));
 				inputs = vector<reference<IcebergDeleteFileWrite>>();
 				next_layout = IcebergPuffinFileLayout();
 				next_layout.AddBlob(write.deletion_vector.size(), std::move(metadata));
@@ -428,8 +432,8 @@ public:
 			inputs.push_back(write);
 			layout = next_layout;
 		}
-		tasks.push_back(
-		    make_shared_ptr<IcebergDeletionVectorWriteTask>(executor, shared_from_this(), std::move(inputs)));
+		tasks.push_back(make_shared_ptr<IcebergDeletionVectorWriteTask>(
+		    executor, shared_from_this(), op.table.table_info.catalog.GetName(), std::move(inputs)));
 		SetTasks(std::move(tasks));
 	}
 

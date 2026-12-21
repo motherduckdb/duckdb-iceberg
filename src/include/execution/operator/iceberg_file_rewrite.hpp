@@ -50,8 +50,9 @@ public:
 	IcebergFileRewrite(PhysicalPlan &physical_plan, vector<LogicalType> types, idx_t estimated_cardinality,
 	                   IcebergWriteOperation write_operation);
 
-	void PlanCopy(ClientContext &context, PhysicalPlanGenerator &planner, const IcebergTableMetadata &metadata,
-	              PhysicalOperator &rows, optional_idx target_file_size = optional_idx());
+	void PlanCopy(ClientContext &context, PhysicalPlanGenerator &planner, const Identifier &catalog,
+	              const IcebergTableMetadata &metadata, PhysicalOperator &rows,
+	              optional_idx target_file_size = optional_idx());
 
 	bool IsSink() const override {
 		return !children.empty();
