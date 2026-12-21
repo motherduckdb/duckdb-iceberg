@@ -251,6 +251,16 @@ static void AddUserKMSKeyId(ClientContext &context, const string &location, case
 	}
 }
 
+//! Whether secret options hold a credential, not only where and how to reach the storage (region, endpoint)
+static bool HoldsCredential(const case_insensitive_map_t<Value> &options) {
+	for (auto &key : {"key_id", "secret", "session_token", "bearer_token", "connection_string"}) {
+		if (options.find(key) != options.end()) {
+			return true;
+		}
+	}
+	return false;
+}
+
 IRCAPITableCredentials IcebergTable::GetVendedCredentials(ClientContext &context) const {
 	return GetVendedCredentials(context, storage_credentials);
 }
@@ -411,7 +421,8 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 		for (auto &info : result.storage_credentials) {
 			info.catalog = catalog.GetName();
 		}
-		if (result.config) {
+		// a scoped secret outranks the user's own, so one without a credential would take their reads from them
+		if (result.config && HoldsCredential(result.config->options)) {
 			result.config->catalog = catalog.GetName();
 		}
 	}
