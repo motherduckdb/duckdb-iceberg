@@ -36,8 +36,9 @@ public:
 	IcebergTable &table_info;
 	vector<string> produced_paths;
 	idx_t added_data_files = 0;
-	//! Capture the catalog's cleanup policy while table_info is alive.
+	//! Capture the catalog's cleanup policy, and the catalog its cleanup presents, while table_info is alive.
 	const bool cleanup_enabled;
+	const Identifier catalog;
 	//! Once staged, the transaction owns these files, including when publication has not happened yet.
 	bool staged = false;
 };

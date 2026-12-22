@@ -16,14 +16,14 @@ namespace duckdb {
 
 IcebergFileRewriteGlobalState::IcebergFileRewriteGlobalState(ClientContext &context, IcebergTable &table_info)
     : IcebergInsertGlobalState(context), table_info(table_info),
-      cleanup_enabled(table_info.catalog.attach_options.remove_files_on_delete) {
+      cleanup_enabled(table_info.catalog.attach_options.remove_files_on_delete), catalog(table_info.catalog.GetName()) {
 }
 
 IcebergFileRewriteGlobalState::~IcebergFileRewriteGlobalState() {
 	if (staged || !cleanup_enabled || produced_paths.empty()) {
 		return;
 	}
-	CatalogFileSystem fs(context, table_info.catalog.GetName());
+	CatalogFileSystem fs(context, catalog);
 	for (auto &path : produced_paths) {
 		try {
 			fs.TryRemoveFile(path);
