@@ -1,6 +1,5 @@
 #include "catalog/rest/api/iceberg_table_update.hpp"
 #include "catalog/rest/api/iceberg_manifest_merge.hpp"
-#include "catalog/rest/iceberg_catalog.hpp"
 #include "catalog/rest/transaction/iceberg_transaction_data.hpp"
 #include "catalog/rest/transaction/iceberg_transaction_metadata.hpp"
 #include "catalog/rest/catalog_entry/table/iceberg_table.hpp"
@@ -155,7 +154,7 @@ IcebergCommitState::CreateSnapshotWriter(int32_t schema_id, IcebergSnapshotOpera
 	auto parent = GetLatestSnapshot();
 	last_sequence_number = IcebergSnapshot::NextSequenceNumber(last_sequence_number);
 	IcebergSnapshotWriter writer(context, metadata, schema_id, operation, last_sequence_number, row_ids,
-	                             created_metadata_files, table_info.catalog.GetName(), parent);
+	                             created_metadata_files, parent);
 	DropManifestsWithoutLiveFiles(manifests);
 	//! Repack the base manifests once per commit attempt, with this snapshot's identity.
 	if (!written_snapshot) {

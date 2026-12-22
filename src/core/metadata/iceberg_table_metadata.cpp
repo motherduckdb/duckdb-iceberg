@@ -402,10 +402,12 @@ rest_api_objects::TableMetadata IcebergTableMetadata::Parse(const OpenFileInfo &
 	return rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());
 }
 
-IcebergTableMetadata::IcebergTableMetadata(IcebergTableMetadataSchemas schemas) : schemas(std::move(schemas)) {
+IcebergTableMetadata::IcebergTableMetadata(IcebergTableMetadataSchemas schemas, Identifier catalog)
+    : catalog(std::move(catalog)), schemas(std::move(schemas)) {
 }
 
-IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_objects::TableMetadata &table_metadata) {
+IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_objects::TableMetadata &table_metadata,
+                                                             Identifier catalog) {
 	if (table_metadata.format_version < 1) {
 		throw InvalidConfigurationException(
 		    "'format-version' %d in the metadata.json file is not a valid Iceberg format version",
@@ -438,7 +440,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 		}
 		schemas.emplace(*schema.object_1.schema_id, IcebergTableSchema::ParseSchema(schema));
 	}
-	IcebergTableMetadata res(IcebergTableMetadataSchemas(std::move(schemas)));
+	IcebergTableMetadata res(IcebergTableMetadataSchemas(std::move(schemas)), std::move(catalog));
 
 	res.table_uuid = table_metadata.table_uuid;
 	if (!table_metadata.location) {
@@ -569,7 +571,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 }
 
 IcebergTableMetadata IcebergTableMetadata::Copy() const {
-	IcebergTableMetadata res(schemas);
+	IcebergTableMetadata res(schemas, catalog);
 	res.table_uuid = table_uuid;
 	res.location = location;
 	res.iceberg_version = iceberg_version;

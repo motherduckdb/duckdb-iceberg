@@ -18,7 +18,7 @@ struct SchemaTest {
 		for (auto &field : fields) {
 			columns.AddColumn(ColumnDefinition(Identifier(field.first), field.second));
 		}
-		IcebergTableMetadata metadata {IcebergTableMetadataSchemas()};
+		IcebergTableMetadata metadata {IcebergTableMetadataSchemas(), Identifier()};
 		metadata.iceberg_version = 2;
 		int32_t last_id;
 		auto schema =
@@ -28,7 +28,7 @@ struct SchemaTest {
 	}
 
 	IcebergTableMetadata Metadata(const shared_ptr<IcebergTableSchema> &schema, idx_t last_id) {
-		IcebergTableMetadata metadata {IcebergTableMetadataSchemas({{schema->schema_id, schema}})};
+		IcebergTableMetadata metadata {IcebergTableMetadataSchemas({{schema->schema_id, schema}}), Identifier()};
 		metadata.SetCurrentSchemaId(schema->schema_id);
 		metadata.last_column_id = last_id;
 		return metadata;

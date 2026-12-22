@@ -75,7 +75,8 @@ public:
 	//! Opens `file` with its extended information, such as its named secret
 	static rest_api_objects::TableMetadata Parse(const OpenFileInfo &file, FileSystem &fs,
 	                                             const string &metadata_compression_codec);
-	static IcebergTableMetadata FromTableMetadata(const rest_api_objects::TableMetadata &table_metadata);
+	static IcebergTableMetadata FromTableMetadata(const rest_api_objects::TableMetadata &table_metadata,
+	                                              Identifier catalog);
 	IcebergTableMetadata Copy() const;
 	static string GetMetaDataPath(ClientContext &context, const string &path, FileSystem &fs,
 	                              const IcebergOptions &options);
@@ -190,8 +191,12 @@ public:
 
 	vector<IcebergMetadataLogItem> metadata_log;
 
+	//! The catalog the table belongs to, presented on its file operations (see OpenFileInfo::catalog); empty for a
+	//! table at a path
+	Identifier catalog;
+
 public:
-	explicit IcebergTableMetadata(IcebergTableMetadataSchemas schemas);
+	explicit IcebergTableMetadata(IcebergTableMetadataSchemas schemas, Identifier catalog);
 
 private:
 	int32_t current_schema_id = 0;

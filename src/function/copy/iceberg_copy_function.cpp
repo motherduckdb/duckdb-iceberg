@@ -102,7 +102,8 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&
 	auto &fs = FileSystem::GetFileSystem(context);
 
 	// Create IcebergTableMetadata
-	table_metadata = make_uniq<IcebergTableMetadata>(IcebergTableMetadataSchemas {});
+	// COPY TO a path writes a table of no catalog
+	table_metadata = make_uniq<IcebergTableMetadata>(IcebergTableMetadataSchemas {}, Identifier());
 	table_metadata->table_uuid = UUID::ToString(UUID::GenerateRandomUUID());
 	table_metadata->location = QualifyPath(fs, file_path);
 	table_metadata->iceberg_version = GetFormatVersion(info);

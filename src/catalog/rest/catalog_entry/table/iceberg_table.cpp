@@ -981,7 +981,7 @@ IcebergTableMetadata IcebergTable::CreateMetadataFromLog(ClientContext &context,
 	    IcebergFileCredentialsCallback::GetFileInfo(context, *this, log[log_item_index.GetIndex()].metadata_file);
 	auto parsed_metadata = IcebergTableMetadata::Parse(metadata_file, *fs, "");
 
-	return IcebergTableMetadata::FromTableMetadata(parsed_metadata);
+	return IcebergTableMetadata::FromTableMetadata(parsed_metadata, catalog.GetName());
 }
 
 IcebergTable IcebergTable::Copy(IcebergTransaction &iceberg_transaction) const {
@@ -1064,13 +1064,15 @@ IcebergTable::IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, 
 
 IcebergTable::IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const string &name,
                            shared_ptr<const IcebergLoadTableResponse> load_table_result)
-    : IcebergTable(catalog, schema, name, IcebergTableMetadata::FromTableMetadata(load_table_result->result.metadata)) {
+    : IcebergTable(catalog, schema, name,
+                   IcebergTableMetadata::FromTableMetadata(load_table_result->result.metadata, catalog.GetName())) {
 	SetLoadTableResult(std::move(load_table_result));
 }
 
 shared_ptr<IcebergTable> IcebergTable::CreatePlaceholder(IcebergCatalog &catalog, IcebergSchemaEntry &schema,
                                                          const string &name) {
-	return make_shared_ptr<IcebergTable>(catalog, schema, name, IcebergTableMetadata(IcebergTableMetadataSchemas {}));
+	return make_shared_ptr<IcebergTable>(catalog, schema, name,
+	                                     IcebergTableMetadata(IcebergTableMetadataSchemas {}, catalog.GetName()));
 }
 
 IcebergTransactionData &IcebergTable::GetOrCreateTransactionData(IcebergTransaction &transaction) {
@@ -1119,8 +1121,8 @@ shared_ptr<const IcebergTableMetadata> IcebergLoadTableResponse::GetMetadata(Cli
 			log_fallback(ex);
 		}
 	}
-	auto parsed = make_shared_ptr<const IcebergTableMetadata>(
-	    IcebergTableMetadata::FromTableMetadata(file_metadata ? *file_metadata : result.metadata));
+	auto parsed = make_shared_ptr<const IcebergTableMetadata>(IcebergTableMetadata::FromTableMetadata(
+	    file_metadata ? *file_metadata : result.metadata, table.catalog.GetName()));
 	DUCKDB_LOG(context, IcebergLogType,
 	           "Iceberg metadata phase=table_metadata_conversion scope=catalog_initialization "
 	           "table_metadata_conversions=1 snapshots_converted=%llu",

@@ -309,9 +309,9 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(ClientContext &contex
 	auto caching_fs = make_shared_ptr<CachingFileSystemWrapper>(fs, *context.db);
 	auto metadata_path = IcebergTableMetadata::GetMetaDataPath(context, table_location, fs, options);
 	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, *caching_fs, options.metadata_compression_codec);
-	return IcebergResolvedMetadata(
-	    std::move(table_location),
-	    make_shared_ptr<const IcebergTableMetadata>(IcebergTableMetadata::FromTableMetadata(table_metadata)));
+	return IcebergResolvedMetadata(std::move(table_location),
+	                               make_shared_ptr<const IcebergTableMetadata>(
+	                                   IcebergTableMetadata::FromTableMetadata(table_metadata, Identifier())));
 }
 
 // Function to decompress a gz file content string

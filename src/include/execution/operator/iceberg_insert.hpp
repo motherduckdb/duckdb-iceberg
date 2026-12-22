@@ -27,14 +27,11 @@ struct IcebergCopyInput {
 	//! For a CTAS, IcebergCopyToFile will send the create table request during Pipeline setup and then
 	//! Initialize copy options when field id and table location information is known.
 	explicit IcebergCopyInput(ClientContext &context, const IcebergTableMetadata &table_metadata,
-	                          const IcebergTableSchema &schema, Identifier catalog,
-	                          unique_ptr<BoundCreateTableInfo> ctas_info = nullptr);
+	                          const IcebergTableSchema &schema, unique_ptr<BoundCreateTableInfo> ctas_info = nullptr);
 
 public:
 	const IcebergTableMetadata &table_metadata;
 	const IcebergTableSchema &schema;
-	//! The catalog the files are written for (see OpenFileInfo::catalog); empty for a write to a path
-	Identifier catalog;
 	string data_path;
 	//! Set of (key, value) options
 	identifier_map_t<vector<Value>> options;

@@ -455,7 +455,7 @@ IcebergTable &IcebergTableSet::CreateNewEntry(ClientContext &context, IcebergCat
 		}
 	}
 
-	IcebergTableMetadata bootstrap_metadata(IcebergTableMetadataSchemas {});
+	IcebergTableMetadata bootstrap_metadata(IcebergTableMetadataSchemas {}, catalog.GetName());
 	bootstrap_metadata.iceberg_version = iceberg_version.GetIndex();
 	int32_t last_column_id;
 

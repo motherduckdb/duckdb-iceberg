@@ -1,5 +1,4 @@
 #include "maintenance/rewrite_data_files_operator.hpp"
-#include "catalog/rest/iceberg_catalog.hpp"
 
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/numeric_utils.hpp"
@@ -82,8 +81,7 @@ PhysicalOperator &LogicalRewriteDataFiles::CreatePlan(ClientContext &context, Ph
 	auto &scan = planner.CreatePlan(*logical_child.children[0]);
 	//! Vended credentials are already installed: PlanRewrite loads them for the manifests,
 	//! and BindCandidateCopy's table scan bind calls PrepareIcebergScanFromEntry.
-	rewrite.PlanCopy(context, planner, rewrite.plan.table_info->catalog.GetName(), metadata, scan,
-	                 NumericCast<idx_t>(rewrite.plan.target_file_size_bytes));
+	rewrite.PlanCopy(context, planner, metadata, scan, NumericCast<idx_t>(rewrite.plan.target_file_size_bytes));
 	return rewrite;
 }
 

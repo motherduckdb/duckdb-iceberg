@@ -87,7 +87,7 @@ void IcebergCopyToFile::EnsureTableCreated(ClientContext &context) const {
 	auto &table_schema = table_metadata.GetLatestSchema();
 
 	// Replace the plan-time options, which were derived from placeholder metadata without a location.
-	IcebergCopyInput copy_input(context, table_metadata, table_schema, catalog.GetName());
+	IcebergCopyInput copy_input(context, table_metadata, table_schema);
 	auto copy_options = IcebergInsert::GetCopyOptions(context, copy_input);
 	op.ApplyCopyOptions(copy_options);
 

@@ -223,7 +223,8 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(const Value &input, const Inp
 
 IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const string &text, int32_t schema_id, const Value &snapshot,
                                                         const LogicalType &schema_type) {
-	IcebergTableMetadata result {IcebergTableMetadataSchemas()};
+	// scan tasks name their files by path, for no catalog
+	IcebergTableMetadata result {IcebergTableMetadataSchemas(), Identifier()};
 	optional_ptr<const IcebergTableSchema> selected_schema;
 	auto doc = JSONDocument::Parse(text.c_str(), text.size());
 	auto metadata = rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());
@@ -244,7 +245,7 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const string &text, int3
 			}
 		}
 	}
-	result = IcebergTableMetadata::FromTableMetadata(metadata);
+	result = IcebergTableMetadata::FromTableMetadata(metadata, Identifier());
 	result.GetSchemas().ForEachSchema([&](const IcebergTableSchema &candidate) {
 		if (candidate.schema_id == schema_id) {
 			selected_schema = candidate;

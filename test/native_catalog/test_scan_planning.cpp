@@ -434,7 +434,7 @@ TEST_CASE("Iceberg delete loads retain owned file scope in their cache identity"
 		descriptors.emplace_back(file);
 	}
 	// Descriptors must remain usable after the manifest metadata is destroyed.
-	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}};
+	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}, Identifier()};
 	IcebergOptions options;
 	IcebergDeleteExecutionContext execution {context, fs, test.root, options, metadata};
 	IcebergDeleteExecutionState state;
@@ -475,7 +475,7 @@ TEST_CASE("Iceberg Puffin validation requires an explicit reference even with eq
 	auto &context = *connection.context;
 	auto &fs = FileSystem::GetFileSystem(context);
 	const string table_path = "unused";
-	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}};
+	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}, Identifier()};
 	metadata.iceberg_version = 3;
 	IcebergOptions options;
 	IcebergDeleteExecutionContext execution {context, fs, table_path, options, metadata};
@@ -1182,7 +1182,7 @@ TEST_CASE("Iceberg frozen partition index survives its creating connection and c
 	auto data = DeleteEntry(0, Value(string(100, 'x'))).data_file;
 	{
 		Connection creator(database);
-		IcebergTableMetadata metadata {IcebergTableMetadataSchemas()};
+		IcebergTableMetadata metadata {IcebergTableMetadataSchemas(), Identifier()};
 		metadata.partition_specs.emplace(17, spec);
 		IcebergManifestListEntry manifest(
 		    IcebergManifestFile("immutable.avro", 1024, 1, IcebergManifest(17, IcebergManifestContentType::DELETE, 1)),

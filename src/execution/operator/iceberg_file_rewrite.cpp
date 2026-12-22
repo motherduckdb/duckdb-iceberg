@@ -39,10 +39,10 @@ IcebergFileRewrite::IcebergFileRewrite(PhysicalPlan &physical_plan, vector<Logic
       write_operation(write_operation) {
 }
 
-void IcebergFileRewrite::PlanCopy(ClientContext &context, PhysicalPlanGenerator &planner, const Identifier &catalog,
+void IcebergFileRewrite::PlanCopy(ClientContext &context, PhysicalPlanGenerator &planner,
                                   const IcebergTableMetadata &metadata, PhysicalOperator &rows,
                                   optional_idx target_file_size) {
-	IcebergCopyInput copy_input(context, metadata, metadata.GetLatestSchema(), catalog);
+	IcebergCopyInput copy_input(context, metadata, metadata.GetLatestSchema());
 	auto &copy = IcebergInsert::PlanCopyForInsert(context, planner, copy_input, &rows);
 	if (target_file_size.IsValid()) {
 		copy.file_size_bytes = target_file_size;
