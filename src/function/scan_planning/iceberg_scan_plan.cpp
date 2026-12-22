@@ -123,7 +123,11 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 		if (table_entry->table_info.catalog.attach_options.scope_credentials_to_catalog) {
 			// the scan tasks name files by path, which the credentials the catalog vends (scoped to it) do not open
 			auto vended = table_entry->table_info.GetVendedCredentials(context);
-			if (!vended.storage_credentials.empty() || (vended.config && !vended.config->catalog.empty())) {
+			bool scoped = vended.config && !vended.config->catalog.empty();
+			for (auto &info : vended.storage_credentials) {
+				scoped = scoped || !info.catalog.empty();
+			}
+			if (scoped) {
 				throw InvalidInputException("iceberg_scan_plan is not supported for table '%s', whose catalog scopes "
 				                            "the credentials it vends to itself; query the table directly",
 				                            input_string);

@@ -251,10 +251,17 @@ static void AddUserKMSKeyId(ClientContext &context, const string &location, case
 	}
 }
 
-//! Whether secret options hold a credential, not only where and how to reach the storage (region, endpoint)
-static bool HoldsCredential(const case_insensitive_map_t<Value> &options) {
+//! Whether secret options hold a credential the catalog returned: not only where and how to reach the storage (region,
+//! endpoint), and not one copied from the user's own secret (SigV4)
+static bool HoldsVendedCredential(const case_insensitive_map_t<Value> &options,
+                                  const case_insensitive_map_t<Value> &user_defaults) {
 	for (auto &key : {"key_id", "secret", "session_token", "bearer_token", "connection_string"}) {
-		if (options.find(key) != options.end()) {
+		auto entry = options.find(key);
+		if (entry == options.end()) {
+			continue;
+		}
+		auto user_entry = user_defaults.find(key);
+		if (user_entry == user_defaults.end() || user_entry->second.ToString() != entry->second.ToString()) {
 			return true;
 		}
 	}
@@ -417,12 +424,16 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 		DUCKDB_LOG_DEBUG(context, "Iceberg table '%s': no usable vended credentials or config options available",
 		                 log_table_name);
 	}
-	if (catalog.attach_options.scope_credentials_to_catalog) {
+	// only vended credentials are registered (LoadCredentials), and a scoped secret outranks the user's own, so one
+	// without a credential of the catalog's would take their reads from them
+	if (catalog.attach_options.scope_credentials_to_catalog &&
+	    catalog.attach_options.access_mode == IRCAccessDelegationMode::VENDED_CREDENTIALS) {
 		for (auto &info : result.storage_credentials) {
-			info.catalog = catalog.GetName();
+			if (HoldsVendedCredential(info.options, user_defaults)) {
+				info.catalog = catalog.GetName();
+			}
 		}
-		// a scoped secret outranks the user's own, so one without a credential would take their reads from them
-		if (result.config && HoldsCredential(result.config->options)) {
+		if (result.config && HoldsVendedCredential(result.config->options, user_defaults)) {
 			result.config->catalog = catalog.GetName();
 		}
 	}
